@@ -51,11 +51,30 @@ private final class FakeForumGateway: ForumGateway {
         return members
     }
 
-    internal func forumInvite(name: String, role: ForumPerson.Role) async throws -> ForumInvitation {
+    internal func forumCreateAccount(_ account: ForumNewAccount) async throws -> ForumPerson {
         if let failure { throw failure }
-        let member = ForumPerson(id: "u-\(members.count)", name: name, role: role)
+        let member = ForumPerson(
+            id: "u-\(members.count)", name: account.name, role: account.role, username: account.username)
         members.append(member)
-        return ForumInvitation(member: member, token: "hfm_token-for-\(name)")
+        return member
+    }
+
+    internal private(set) var passwordChanges: [String] = []
+    internal private(set) var signedOutTokens: [String] = []
+
+    internal func forumChangePassword(current: String, new: String, token: String) async throws {
+        if let failure { throw failure }
+        passwordChanges.append("own")
+    }
+
+    internal func forumResetPassword(memberID: String, password: String) async throws {
+        if let failure { throw failure }
+        passwordChanges.append(memberID)
+    }
+
+    internal func forumLogout(token: String) async throws {
+        if let failure { throw failure }
+        signedOutTokens.append(token)
     }
 
     internal func forumRevoke(memberID: String) async throws {
@@ -231,16 +250,14 @@ internal struct ForumWireTests {
         #expect(ForumChannel.from(["id": AnyCodable("c-2"), "name": AnyCodable("old")])?.context.isEmpty == true)
     }
 
-    @Test("an invitation's sign-in link round-trips through the deep link")
+    @Test("a sign-in link round-trips through the deep link")
     internal func signInLink() {
         // Built from the prefix so the secret scanner does not read a made-up token as a key.
         let made = PortalDeepLink.forumTokenPrefix + "made-up"
-        let invitation = ForumInvitation(
-            member: ForumPerson(id: "u-1", name: "Ada Lovelace", role: .member), token: made)
-        let link = invitation.signInLink(gateway: "wss://harness.example.com/v1/ws")
-        #expect(link?.scheme == "hermesnative")
-        #expect(link.flatMap(PortalDeepLink.init(url:)) == .forumJoin(
-            gateway: "wss://harness.example.com/v1/ws", token: made, name: "Ada Lovelace"))
+        let join = PortalDeepLink.forumJoin(
+            gateway: "wss://harness.example.com/v1/ws", token: made, name: "Ada Lovelace")
+        #expect(join.url?.scheme == "hermesnative")
+        #expect(join.url.flatMap(PortalDeepLink.init(url:)) == join)
 
         let request = ForumJoinRequest(gateway: "wss://harness.example.com/v1/ws", token: "hfm_x", name: "Ada")
         #expect(request.host == "harness.example.com")
@@ -404,20 +421,40 @@ internal struct ForumStoreTests {
         #expect(!store.hasUnread, "a message arriving in the channel on screen is read on arrival")
     }
 
-    @Test("an invitation carries the token once and the person joins the list")
-    internal func invites() async {
+    @Test("a created account joins the list, and a refusal says why")
+    internal func createsAccounts() async {
         let gateway = FakeForumGateway()
         let store = await makeStore(gateway)
-        let invitation = await store.invite(name: "Ada", role: .member)
-        #expect(invitation?.token == "hfm_token-for-Ada")
+        let ada = await store.createAccount(ForumNewAccount(username: "ada", name: "Ada", password: "long enough"))
+        #expect(ada?.username == "ada" && ada?.role == .member)
         #expect(store.members.map(\.name) == ["Grace", "Ada"])
 
-        if let id = invitation?.member.id { await store.revoke(id) }
+        if let id = ada?.id { await store.revoke(id) }
         #expect(store.members.map(\.name) == ["Grace"])
 
         gateway.failure = Refused()
-        #expect(await store.invite(name: "Eve", role: .admin) == nil)
-        #expect(store.failure?.contains("invite Eve") == true)
+        #expect(await store.createAccount(ForumNewAccount(username: "eve", name: "Eve", password: "long enough")) == nil)
+        #expect(store.failure?.contains("create the account") == true)
+    }
+
+    @Test("passwords change and reset through the gateway, and signing out tells it")
+    internal func passwords() async {
+        let gateway = FakeForumGateway()
+        let store = await makeStore(gateway)
+        #expect(await store.changePassword(current: "old one here", new: "new one here", token: "t"))
+        #expect(await store.resetPassword(memberID: "u-1", password: "new one here"))
+        #expect(gateway.passwordChanges == ["own", "u-1"])
+        await store.signOut(token: "this-device")
+        #expect(gateway.signedOutTokens == ["this-device"])
+
+        gateway.failure = Refused()
+        #expect(!(await store.changePassword(current: "old one here", new: "new one here", token: "t")))
+        #expect(store.failure?.contains("change the password") == true)
+        #expect(!(await store.resetPassword(memberID: "u-1", password: "new one here")))
+        #expect(store.failure?.contains("reset the password") == true)
+        // Signing out is best effort: the device forgets its token either way.
+        await store.signOut(token: "this-device")
+        #expect(gateway.signedOutTokens == ["this-device"])
     }
 
     @Test("saving a channel's context shows it, and a refusal keeps the old one")
@@ -490,7 +527,7 @@ internal struct ForumStoreTests {
         let gateway = FakeForumGateway()
         let store = await makeStore(gateway)
         await store.open("c-general")
-        let ada = await store.invite(name: "Ada", role: .member)
+        let ada = await store.createAccount(ForumNewAccount(username: "ada", name: "Ada", password: "long enough"))
         gateway.failure = Refused()
 
         func failed(_ word: String, _ comment: Comment) {
@@ -506,7 +543,7 @@ internal struct ForumStoreTests {
         failed("create the channel", "creating a channel")
         await store.archiveChannel("c-dev")
         failed("archive the channel", "archiving")
-        if let id = ada?.member.id { await store.revoke(id) }
+        if let id = ada?.id { await store.revoke(id) }
         failed("revoke access", "revoking")
         #expect(!(await store.renameMe("Someone else")))
         failed("change your name", "renaming")
@@ -544,7 +581,10 @@ internal struct ForumStoreTests {
         #expect(!(await store.post(channelID: "c-general", body: "hello", threadID: nil)))
         #expect(store.failure == "Not connected to a gateway.")
         #expect(await store.createChannel(name: "x", topic: "") == nil)
-        #expect(await store.invite(name: "Ada", role: .member) == nil)
+        #expect(await store.createAccount(ForumNewAccount(username: "ada", name: "Ada", password: "long enough")) == nil)
+        #expect(!(await store.changePassword(current: "a", new: "b", token: "t")))
+        #expect(!(await store.resetPassword(memberID: "u-1", password: "b")))
+        await store.signOut(token: "t")
         #expect(!(await store.updateContext("c-general", context: "x")))
         #expect(!(await store.renameMe("x")))
         #expect(await store.agentStatus(profile: "forum") == nil)
@@ -636,7 +676,14 @@ internal struct ForumGatewayCallTests {
         let client = GatewayClient(gatewayURL: url, apiKey: "")
         await expectNotConnected("whoami") { _ = try await client.forumWhoami() }
         await expectNotConnected("members") { _ = try await client.forumMembers() }
-        await expectNotConnected("invite") { _ = try await client.forumInvite(name: "Ada", role: .member) }
+        await expectNotConnected("create account") {
+            _ = try await client.forumCreateAccount(ForumNewAccount(username: "ada", name: "Ada", password: "long enough"))
+        }
+        await expectNotConnected("change password") {
+            try await client.forumChangePassword(current: "old one here", new: "new one here", token: "t")
+        }
+        await expectNotConnected("reset password") { try await client.forumResetPassword(memberID: "u-1", password: "new one") }
+        await expectNotConnected("logout") { try await client.forumLogout(token: "t") }
         await expectNotConnected("revoke") { try await client.forumRevoke(memberID: "u-1") }
         await expectNotConnected("rename") { _ = try await client.forumRename(name: "Ada") }
         await expectNotConnected("channels") { _ = try await client.forumChannels() }
@@ -653,5 +700,77 @@ internal struct ForumGatewayCallTests {
             _ = try await client.forumAgentSetup(
                 profile: "forum", folders: [ForumSharedFolder(path: "/srv/docs", writable: false)])
         }
+    }
+}
+
+@Suite("Forum sign-in")
+internal struct ForumSignInTests {
+    @Test("sign-in goes to the gateway's own host and port over the matching scheme")
+    internal func loginURL() {
+        #expect(ForumSignIn.loginURL(for: "wss://harness.example.com/v1/ws")?.absoluteString
+            == "https://harness.example.com/v1/forum/login")
+        #expect(ForumSignIn.loginURL(for: "ws://10.0.0.5:8642/v1/ws?x=1")?.absoluteString
+            == "http://10.0.0.5:8642/v1/forum/login")
+        #expect(ForumSignIn.loginURL(for: "") == nil)
+        #expect(ForumSignIn.isUnencrypted("ws://10.0.0.5:8642/v1/ws"))
+        #expect(!ForumSignIn.isUnencrypted("wss://harness.example.com/v1/ws"))
+        #expect(!ForumSignIn.isUnencrypted(""))
+    }
+
+    private func outcome(_ status: Int, _ json: String) -> Result<ForumSignIn.Session, ForumSignIn.Failure> {
+        ForumSignIn.outcome(status: status, body: Data(json.utf8))
+    }
+
+    @Test("an accepted sign-in yields the person and the token to connect with")
+    internal func accepted() {
+        let made = PortalDeepLink.forumTokenPrefix + "made-up"
+        let body = #"{"member":{"id":"u-1","name":"Ada","role":"admin","username":"ada"},"token":""# + made + #""}"#
+        guard case .success(let session) = outcome(200, body) else {
+            Issue.record("a 200 with a member and a token is a sign-in")
+            return
+        }
+        #expect(session.token == made)
+        #expect(session.member == ForumPerson(id: "u-1", name: "Ada", role: .admin, username: "ada"))
+        // A 200 that is not a sign-in is not trusted as one.
+        #expect(outcome(200, #"{"ok":true}"#) == .failure(.unreachable("the gateway's answer was not a sign-in")))
+    }
+
+    @Test("each refusal is told apart")
+    internal func refusals() {
+        #expect(outcome(401, #"{"error":{"code":"sign_in_failed"}}"#) == .failure(.wrongCredentials))
+        #expect(outcome(429, #"{"error":{"retry_after":42}}"#) == .failure(.tooManyAttempts(retryAfter: 42)))
+        #expect(outcome(429, "") == .failure(.tooManyAttempts(retryAfter: 60)))
+        #expect(outcome(404, "Not Found") == .failure(.noForum))
+        #expect(outcome(502, "") == .failure(.unreachable("HTTP 502")))
+        for failure in [ForumSignIn.Failure.badAddress, .wrongCredentials, .tooManyAttempts(retryAfter: 3), .noForum,
+                        .unreachable("x")] {
+            #expect(failure.errorDescription?.isEmpty == false)
+        }
+    }
+
+    @Test("signing in to an address that is not one fails before any request")
+    internal func badAddress() async {
+        #expect(await ForumSignIn.signIn(gateway: "", username: "ada", password: "x") == .failure(.badAddress))
+    }
+
+    @Test("a new account says what is missing before it is sent")
+    internal func newAccountProblems() {
+        var account = ForumNewAccount()
+        #expect(account.problem?.contains("username") == true)
+        account.username = "Ada Lovelace"
+        #expect(account.problem?.contains("username") == true)
+        account.username = " Ada "
+        #expect(account.problem?.contains("name") == true)
+        account.name = "Ada"
+        #expect(account.problem?.contains("password") == true)
+        account.password = "long enough"
+        #expect(account.problem == nil && account.role == .member)
+    }
+
+    @Test("a person's username parses when they have one")
+    internal func parsesUsername() {
+        let ada = ForumPerson.from(["id": AnyCodable("u-1"), "name": AnyCodable("Ada"), "username": AnyCodable("ada")])
+        #expect(ada?.username == "ada")
+        #expect(ForumPerson.from(["id": AnyCodable("owner"), "role": AnyCodable("owner")])?.username == nil)
     }
 }

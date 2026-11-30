@@ -11,9 +11,16 @@ internal struct ForumView: View {
     /// The gateway this client is connected to, as the user wrote it. Goes
     /// into the sign-in link an invitation produces.
     internal var gatewayAddress: String = ""
-    /// Leaves the forum this client signed in to from an invitation. Offered
-    /// to everyone but the owner, whose connection is their own gateway.
+    /// The token this client is connected with: what it signed in and got,
+    /// or the gateway's key.
+    internal var sessionToken: String = ""
+    /// Leaves the gateway this client signed in to. Offered to everyone but
+    /// the key's holder, whose connection is their own gateway.
     internal var onSignOut: (() -> Void)?
+    /// Opens the sign-in form, to switch to another account or gateway.
+    internal var onSwitchAccount: (() -> Void)?
+    /// Adopts the admin account the key's holder just made for themselves.
+    internal var onAdminAccount: ((ForumSignIn.Session) -> Void)?
 
     @EnvironmentObject private var store: ForumStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -21,6 +28,8 @@ internal struct ForumView: View {
     @State private var showsMembers = false
     @State private var showsNewChannel = false
     @State private var showsRename = false
+    @State private var showsPassword = false
+    @State private var showsAdminSetup = false
 
     private var selectedChannel: ForumChannel? {
         store.channels.first { $0.id == selectedChannelID } ?? store.channels.first
@@ -32,6 +41,21 @@ internal struct ForumView: View {
             Divider().overlay(Theme.border)
             if let failure = store.failure {
                 failureBar(failure)
+            }
+            if store.me?.role == .owner, onAdminAccount != nil {
+                // Connected with the gateway's key: nothing carries a name yet.
+                HStack(spacing: 8) {
+                    Image(systemName: "person.crop.circle.badge.plus")
+                    Text("You are connected with the gateway's key. Create an admin account in your own name.")
+                    Spacer()
+                    Button("Create account") { showsAdminSetup = true }
+                        .accessibilityIdentifier("forumAdminSetup")
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.secondary)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 6)
+                .background(Theme.surface)
             }
             if store.identity == nil {
                 unavailable
@@ -55,7 +79,14 @@ internal struct ForumView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await store.load() }
         .sheet(isPresented: $showsMembers) {
-            ForumMembersSheet(gatewayAddress: gatewayAddress).environmentObject(store)
+            ForumMembersSheet().environmentObject(store)
+        }
+        .sheet(isPresented: $showsPassword) {
+            ForumPasswordSheet(token: sessionToken).environmentObject(store)
+        }
+        .sheet(isPresented: $showsAdminSetup) {
+            ForumAdminSetupSheet(gatewayAddress: gatewayAddress) { onAdminAccount?($0) }
+                .environmentObject(store)
         }
         .sheet(isPresented: $showsRename) {
             ForumRenameSheet().environmentObject(store)
@@ -77,8 +108,22 @@ internal struct ForumView: View {
             if let me = store.me {
                 Menu {
                     Button("Change name…") { showsRename = true }
+                    if me.username != nil {
+                        Button("Change password…") { showsPassword = true }
+                    }
+                    if me.role == .owner, onAdminAccount != nil {
+                        Button("Create my admin account…") { showsAdminSetup = true }
+                    }
+                    if let onSwitchAccount {
+                        Button("Sign in as someone else…", action: onSwitchAccount)
+                    }
                     if me.role != .owner, let onSignOut {
-                        Button("Sign out", role: .destructive, action: onSignOut)
+                        Button("Sign out", role: .destructive) {
+                            Task {
+                                await store.signOut(token: sessionToken)
+                                onSignOut()
+                            }
+                        }
                     }
                 } label: {
                     Text("Signed in as \(me.name) · \(me.role.rawValue)")

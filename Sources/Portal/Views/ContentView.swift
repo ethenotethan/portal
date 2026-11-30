@@ -59,6 +59,7 @@ internal struct ContentView: View {
     @State private var showForum = false
     /// A sign-in link the reader opened, held until they confirm the gateway it names.
     @State private var pendingForumJoin: ForumJoinRequest?
+    @State private var showForumSignIn = false
     @StateObject private var forumStore = ForumStore()
     @State private var showFiles = false
     @State private var selectedTab = 0
@@ -94,8 +95,7 @@ internal struct ContentView: View {
             if settings.isConfigured, forumStore.isForumOnly {
                 // Connected with a member's token: the gateway answers this
                 // connection for the forum and nothing else, so that is the app.
-                ForumView(gatewayAddress: settings.gatewayURL, onSignOut: signOutOfForum)
-                    .environmentObject(forumStore)
+                forumView
             } else if settings.isConfigured {
                 #if os(iOS)
                 iosLayout
@@ -143,6 +143,10 @@ internal struct ContentView: View {
                 pendingForumJoin = ForumJoinRequest(gateway: gateway, token: token, name: name)
             }
         }
+        .sheet(isPresented: $showForumSignIn) {
+            ForumSignInSheet(onSignedIn: adoptForumSession, gateway: settings.isConfigured ? settings.gatewayURL : "")
+        }
+        .environment(\.openForumSignIn) { showForumSignIn = true }
         .alert(
             "Sign in to this forum?",
             isPresented: Binding(get: { pendingForumJoin != nil }, set: { if !$0 { pendingForumJoin = nil } }),
@@ -378,8 +382,7 @@ internal struct ContentView: View {
             .tag(4)
 
             if capabilitiesStore.capabilities.supportsForum {
-                ForumView(gatewayAddress: settings.gatewayURL, onSignOut: signOutOfForum)
-                    .environmentObject(forumStore)
+                forumView
                     .tabItem {
                         Label("Forum", systemImage: "number")
                     }
@@ -1269,8 +1272,7 @@ internal struct ContentView: View {
             }
 
             if showForum {
-                ForumView(gatewayAddress: settings.gatewayURL, onSignOut: signOutOfForum)
-                    .environmentObject(forumStore)
+                forumView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.background)
                     .transition(.opacity)
@@ -1665,6 +1667,25 @@ spawnTreeStore.subscribe(to: client)
         }) else { return false }
         sessionList.selectSession(id: session.id)
         return true
+    }
+
+    /// The Forum, wired to this app's settings: who is signed in, with what,
+    /// and how to leave or switch.
+    private var forumView: some View {
+        ForumView(
+            gatewayAddress: settings.gatewayURL, sessionToken: settings.apiKey,
+            onSignOut: signOutOfForum, onSwitchAccount: { showForumSignIn = true },
+            onAdminAccount: { adoptForumSession(gateway: settings.gatewayURL, $0) })
+            .environmentObject(forumStore)
+    }
+
+    /// A username and password were accepted: keep the token the gateway
+    /// gave back as a saved gateway under the person's name, and switch to it.
+    /// The password itself is not kept anywhere.
+    private func adoptForumSession(gateway: String, _ session: ForumSignIn.Session) {
+        let host = GatewayURL.normalize(gateway)?.host ?? gateway
+        settings.addGateway(name: "\(host) (\(session.member.name))", url: gateway, apiKey: session.token)
+        settings.validate()
     }
 
     /// Sign in from an invitation the reader confirmed: the forum becomes a
