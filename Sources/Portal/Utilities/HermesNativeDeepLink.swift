@@ -12,6 +12,13 @@ internal enum PortalDeepLink: Equatable {
     case activity
     /// X OAuth 2.0 (PKCE) callback: hermesnative://x-oauth?code=…&state=…
     case xOAuth(code: String, state: String)
+    /// Sign in to a forum as an invited person:
+    /// hermesnative://forum-join?gateway=<ws url>&token=<token>&name=<name>.
+    /// Never acted on without the reader confirming the gateway it names.
+    case forumJoin(gateway: String, token: String, name: String)
+
+    /// The prefix of a forum member's token (`tui_gateway/forum_members.py`).
+    internal static let forumTokenPrefix = "hfm_"
 
     internal init?(url: URL) {
         guard url.scheme == "hermesnative" else { return nil }
@@ -34,6 +41,20 @@ internal enum PortalDeepLink: Equatable {
                 return nil
             }
             self = .xOAuth(code: code, state: state)
+        case "forum-join":
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            func value(_ name: String) -> String {
+                items?.first(where: { $0.name == name })?.value ?? ""
+            }
+            let gateway = value("gateway"), token = value("token")
+            // Only a socket address and a member's token: a link cannot hand
+            // Portal an owner's key or an address it would not dial.
+            guard let scheme = URL(string: gateway)?.scheme?.lowercased(), ["ws", "wss"].contains(scheme),
+                  URL(string: gateway)?.host?.isEmpty == false,
+                  token.hasPrefix(Self.forumTokenPrefix), token.count <= 256 else {
+                return nil
+            }
+            self = .forumJoin(gateway: gateway, token: token, name: String(value("name").prefix(40)))
         default:
             return nil
         }
@@ -51,6 +72,16 @@ internal enum PortalDeepLink: Equatable {
             return URL(string: "hermesnative://activity")
         case .xOAuth:
             return nil   // built by XAuthService with live query params
+        case .forumJoin(let gateway, let token, let name):
+            var components = URLComponents()
+            components.scheme = "hermesnative"
+            components.host = "forum-join"
+            components.queryItems = [
+                URLQueryItem(name: "gateway", value: gateway),
+                URLQueryItem(name: "token", value: token),
+                URLQueryItem(name: "name", value: name),
+            ]
+            return components.url
         }
     }
 }

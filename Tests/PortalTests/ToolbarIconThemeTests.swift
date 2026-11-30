@@ -170,9 +170,10 @@ internal struct ToolbarIconThemeTests {
     internal func everyToolbarButtonIsAddressable() {
         // A button with no slot is one the settings pane cannot reach, and the
         // symptom is a single icon that stays plain while the row around it
-        // restyles. Ten is the count in `macOverlayIcons` after the Workflows
-        // slot was retired with the multi-backend abstraction.
-        #expect(ToolbarIconSlot.allCases.count == 10)
+        // restyles. Eleven is the count in `macOverlayIcons` after the Workflows
+        // slot was retired with the multi-backend abstraction and the Forum
+        // slot was added.
+        #expect(ToolbarIconSlot.allCases.count == 11)
     }
 
     // MARK: - Overrides

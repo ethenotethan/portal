@@ -176,6 +176,7 @@ internal enum ToolbarIconSlot: String, CaseIterable, Codable, Sendable, Identifi
     case wiki
     case artifacts
     case files
+    case forum
 
     internal var id: String { rawValue }
 
@@ -193,6 +194,7 @@ internal enum ToolbarIconSlot: String, CaseIterable, Codable, Sendable, Identifi
         case .wiki: return "Graphs"
         case .artifacts: return "Artifacts"
         case .files: return "Files"
+        case .forum: return "Forum"
         }
     }
 
@@ -211,6 +213,7 @@ internal enum ToolbarIconSlot: String, CaseIterable, Codable, Sendable, Identifi
         case .wiki: return "network"
         case .artifacts: return "internaldrive"
         case .files: return "folder"
+        case .forum: return "bubble.left.and.bubble.right"
         }
     }
 
@@ -230,6 +233,7 @@ internal enum ToolbarIconSlot: String, CaseIterable, Codable, Sendable, Identifi
         case .wiki: return "Graphs — wiki knowledge and cron runtime"
         case .artifacts: return "Living artifacts"
         case .files: return "Browse harness files"
+        case .forum: return "Forum — channels shared with everyone on this gateway"
         }
     }
 }
