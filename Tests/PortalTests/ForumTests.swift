@@ -46,7 +46,10 @@ private final class FakeForumGateway: ForumGateway {
         return identity
     }
 
-    internal func forumMembers() async throws -> [ForumPerson] { members }
+    internal func forumMembers() async throws -> [ForumPerson] {
+        if let failure { throw failure }
+        return members
+    }
 
     internal func forumInvite(name: String, role: ForumPerson.Role) async throws -> ForumInvitation {
         if let failure { throw failure }
@@ -60,7 +63,10 @@ private final class FakeForumGateway: ForumGateway {
         members.removeAll { $0.id == memberID }
     }
 
-    internal func forumChannels() async throws -> [ForumChannel] { channels }
+    internal func forumChannels() async throws -> [ForumChannel] {
+        if let failure { throw failure }
+        return channels
+    }
 
     internal func forumCreateChannel(name: String, topic: String) async throws -> ForumChannel {
         if let failure { throw failure }
@@ -85,7 +91,8 @@ private final class FakeForumGateway: ForumGateway {
     internal private(set) var setUps: [(profile: String, folders: [ForumSharedFolder])] = []
 
     internal func forumAgentStatus(profile: String) async throws -> ForumAgentStatus {
-        ForumAgentStatus(profile: profile, problem: readyProfiles.contains(profile) ? nil : "not set up yet")
+        if let failure { throw failure }
+        return ForumAgentStatus(profile: profile, problem: readyProfiles.contains(profile) ? nil : "not set up yet")
     }
 
     internal func forumAgentSetup(profile: String, folders: [ForumSharedFolder]) async throws -> ForumAgentSetup {
@@ -453,6 +460,109 @@ internal struct ForumStoreTests {
         #expect(store.identity?.agentMention == "@portal")
     }
 
+    @Test("every action that the gateway refuses says why and leaves what is shown alone")
+    internal func refusals() async {
+        let gateway = FakeForumGateway()
+        let store = await makeStore(gateway)
+        await store.open("c-general")
+        let ada = await store.invite(name: "Ada", role: .member)
+        gateway.failure = Refused()
+
+        func failed(_ word: String, _ comment: Comment) {
+            #expect(store.failure?.contains(word) == true, comment)
+            store.failure = nil
+        }
+        await store.load()
+        failed("load the forum", "loading")
+        await store.open("c-dev")
+        failed("load messages", "opening a channel")
+        #expect(store.messagesByChannel["c-dev"] == nil)
+        #expect(await store.createChannel(name: "alerts", topic: "") == nil)
+        failed("create the channel", "creating a channel")
+        await store.archiveChannel("c-dev")
+        failed("archive the channel", "archiving")
+        if let id = ada?.member.id { await store.revoke(id) }
+        failed("revoke access", "revoking")
+        #expect(!(await store.renameMe("Someone else")))
+        failed("change your name", "renaming")
+        #expect(await store.agentStatus(profile: "forum") == nil)
+        failed("check the agent", "agent status")
+        #expect(await store.setUpAgent(profile: "forum", folders: []) == nil)
+        failed("set up the agent", "agent setup")
+
+        #expect(store.channels.map(\.name) == ["dev", "general"])
+        #expect(store.members.map(\.name) == ["Grace", "Ada"])
+        #expect(store.me?.name == "Grace")
+    }
+
+    @Test("a failure while paging back keeps the page that is shown")
+    internal func olderPageFails() async {
+        let gateway = FakeForumGateway()
+        gateway.pageSize = 2
+        gateway.pages["c-general"] = (1...5).map { message("m-\($0)", seq: $0) }
+        let store = await makeStore(gateway)
+        await store.open("c-general")
+        gateway.failure = Refused()
+        await store.loadOlder("c-general")
+        #expect(store.messagesByChannel["c-general"]?.map(\.seq) == [4, 5])
+        #expect(store.failure?.contains("older messages") == true)
+    }
+
+    @Test("with no gateway nothing is sent and posting says so")
+    internal func noGateway() async {
+        let store = ForumStore(defaults: UserDefaults(suiteName: "forum-tests-\(UUID().uuidString)") ?? .standard)
+        await store.load()
+        await store.open("c-general")
+        await store.loadOlder("c-general")
+        await store.archiveChannel("c-general")
+        await store.revoke("u-1")
+        #expect(!(await store.post(channelID: "c-general", body: "hello", threadID: nil)))
+        #expect(store.failure == "Not connected to a gateway.")
+        #expect(await store.createChannel(name: "x", topic: "") == nil)
+        #expect(await store.invite(name: "Ada", role: .member) == nil)
+        #expect(!(await store.updateContext("c-general", context: "x")))
+        #expect(!(await store.renameMe("x")))
+        #expect(await store.agentStatus(profile: "forum") == nil)
+        #expect(await store.setUpAgent(profile: "forum", folders: []) == nil)
+        #expect(!(await store.bindAgent("c-general", profile: "forum")))
+        #expect(store.identity == nil && store.channels.isEmpty && !store.isForumOnly)
+        store.markRead("c-general")
+        #expect(store.lastSeenByChannel.isEmpty)
+    }
+
+    @Test("a pushed channel or member change refetches the list")
+    internal func pushedListChanges() async {
+        let gateway = FakeForumGateway()
+        let store = await makeStore(gateway)
+
+        gateway.channels.append(channel("c-ops", "ops"))
+        store.apply(.channels)
+        gateway.members.append(ForumPerson(id: "u-9", name: "Bo", role: .admin))
+        store.apply(.members)
+        for _ in 0..<200 where store.channels.count < 3 || store.members.count < 2 {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(store.channels.map(\.name) == ["dev", "general", "ops"])
+        #expect(store.members.map(\.name) == ["Grace", "Bo"])
+
+        gateway.failure = Refused()
+        store.apply(.channels)
+        for _ in 0..<200 where store.failure == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(store.failure?.contains("refresh channels") == true || store.failure?.contains("load the forum") == true)
+    }
+
+    @Test("an unknown forum event is no change, and a join request is known by its gateway and token")
+    internal func smallShapes() {
+        #expect(ForumChange.from(type: "forum.something.else", payload: [:]) == nil)
+        let one = ForumJoinRequest(gateway: "wss://a.example/v1/ws", token: "t1", name: "")
+        let two = ForumJoinRequest(gateway: "wss://a.example/v1/ws", token: "t2", name: "")
+        #expect(one.id != two.id)
+        #expect(one.gatewayName == "Forum · a.example")
+        #expect(ForumJoinRequest(gateway: "not a url", token: "t", name: "").host == "not a url")
+    }
+
     @Test("creating and archiving a channel updates the list")
     internal func channels() async {
         let store = await makeStore(FakeForumGateway())
@@ -461,5 +571,46 @@ internal struct ForumStoreTests {
         #expect(store.channels.map(\.name) == ["alerts", "dev", "general"])
         await store.archiveChannel("c-dev")
         #expect(store.channels.map(\.name) == ["alerts", "general"])
+    }
+}
+
+/// The forum's RPC wrappers without a socket: each must build its params and
+/// fail fast through the client's not-connected path rather than hang.
+@Suite("Forum gateway calls")
+@MainActor
+internal struct ForumGatewayCallTests {
+    private func expectNotConnected(_ what: String, _ body: () async throws -> Void) async {
+        do {
+            try await body()
+            Issue.record("\(what) did not fail without a socket")
+        } catch GatewayError.notConnected {
+            // the one acceptable outcome
+        } catch {
+            Issue.record("\(what): expected notConnected, got \(error)")
+        }
+    }
+
+    @Test("every forum call fails fast without a socket")
+    internal func failFast() async {
+        guard let url = URL(string: "ws://127.0.0.1:9/v1/ws") else { return }
+        let client = GatewayClient(gatewayURL: url, apiKey: "")
+        await expectNotConnected("whoami") { _ = try await client.forumWhoami() }
+        await expectNotConnected("members") { _ = try await client.forumMembers() }
+        await expectNotConnected("invite") { _ = try await client.forumInvite(name: "Ada", role: .member) }
+        await expectNotConnected("revoke") { try await client.forumRevoke(memberID: "u-1") }
+        await expectNotConnected("rename") { _ = try await client.forumRename(name: "Ada") }
+        await expectNotConnected("channels") { _ = try await client.forumChannels() }
+        await expectNotConnected("create") { _ = try await client.forumCreateChannel(name: "ops", topic: "") }
+        await expectNotConnected("update") {
+            _ = try await client.forumUpdateChannel(id: "c-1", context: "brief", agentProfile: "forum")
+        }
+        await expectNotConnected("archive") { try await client.forumArchiveChannel(id: "c-1") }
+        await expectNotConnected("messages") { _ = try await client.forumMessages(channelID: "c-1", beforeSeq: 9) }
+        await expectNotConnected("post") { _ = try await client.forumPost(channelID: "c-1", body: "hi", threadID: "m-1") }
+        await expectNotConnected("agent status") { _ = try await client.forumAgentStatus(profile: "forum") }
+        await expectNotConnected("agent setup") {
+            _ = try await client.forumAgentSetup(
+                profile: "forum", folders: [ForumSharedFolder(path: "/srv/docs", writable: false)])
+        }
     }
 }
