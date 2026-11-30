@@ -1144,6 +1144,11 @@ internal struct ContentView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 #endif
             }
+            #if os(macOS)
+            // The chat stays mounted under every surface below; tell it so,
+            // or its click monitor pulls the keyboard back from their fields.
+            .environment(\.chatPaneIsCovered, isOverlayActive)
+            #endif
 
             if showLiveSessions {
                 #if os(macOS)

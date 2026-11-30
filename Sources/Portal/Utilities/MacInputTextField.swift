@@ -416,12 +416,29 @@ final class FocusableTextView: NSTextView {
 
 // MARK: - Chat Pane Click Monitor
 
+private struct ChatPaneIsCoveredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set by `ContentView` while a top-level surface is drawn over the chat.
+    internal var chatPaneIsCovered: Bool {
+        get { self[ChatPaneIsCoveredKey.self] }
+        set { self[ChatPaneIsCoveredKey.self] = newValue }
+    }
+}
+
 struct ChatPaneClickMonitor: NSViewRepresentable {
     var textFieldRef: FocusableTextView?
+    /// True while another surface (Forum, Files, Settings…) is drawn over the
+    /// chat pane. The pane is still mounted underneath, so its monitor still
+    /// sees every click; it must not answer them.
+    @Environment(\.chatPaneIsCovered) private var isCovered
 
     func makeNSView(context: Context) -> ClickMonitorView {
         let view = ClickMonitorView()
         view.textViewRef = textFieldRef
+        view.isCovered = isCovered
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak view] event in
             view?.handleClick(event)
             return event
@@ -433,6 +450,7 @@ struct ChatPaneClickMonitor: NSViewRepresentable {
 
     func updateNSView(_ nsView: ClickMonitorView, context: Context) {
         nsView.textViewRef = textFieldRef
+        nsView.isCovered = isCovered
     }
 
     func makeCoordinator() -> Coordinator {
@@ -451,9 +469,24 @@ struct ChatPaneClickMonitor: NSViewRepresentable {
 
 final class ClickMonitorView: NSView {
     weak var textViewRef: FocusableTextView?
+    internal var isCovered = false
+
+    /// Whether a click in the chat pane should hand the keyboard to the chat
+    /// composer. Not while another surface covers the pane, and never away
+    /// from another text input the click just put the caret in: a field that
+    /// loses focus on the mouse-up of the click that focused it cannot be
+    /// typed into at all.
+    internal static func shouldReclaimFocus(isCovered: Bool, responderIsOtherEditableText: Bool) -> Bool {
+        !isCovered && !responderIsOtherEditableText
+    }
 
     func handleClick(_ event: NSEvent) {
         guard let window, let textView = textViewRef else { return }
+        let responder = window.firstResponder as? NSTextView
+        guard Self.shouldReclaimFocus(
+            isCovered: isCovered,
+            responderIsOtherEditableText: responder.map { $0 !== textView && $0.isEditable } ?? false
+        ) else { return }
 
         let locationInView = convert(event.locationInWindow, from: nil)
         guard bounds.contains(locationInView) else { return }
