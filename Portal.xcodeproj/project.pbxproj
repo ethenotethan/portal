@@ -91,6 +91,7 @@
 		1841C9752973D0FF8161344E /* CronGraphStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D8043079FF2D15F0D1824F /* CronGraphStoreTests.swift */; };
 		18496A19C73E161E7629C162 /* InAppBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B47C0701C55C2BAB5AD0881 /* InAppBrowserView.swift */; };
 		184BBE9FBA8C11B26964D1A0 /* ButtonTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1C10254BE9B734DC4E31245 /* ButtonTheme.swift */; };
+		1852D64B7C80B7CB92716913 /* ForumAccountSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A163F611260DF9260C9C2AA6 /* ForumAccountSheets.swift */; };
 		1861F5C042F4EAB8361B598F /* CronChangesetSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = E80196A0039457D6F79A45B5 /* CronChangesetSource.swift */; };
 		193A77EF86972B25A9F73C7B /* MediaParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D46CCFEE94C5027C5E48F55F /* MediaParserTests.swift */; };
 		197532BC3B2E4D4122C576A2 /* AttachmentChipView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC638C9FB93EE3E226D7FBE6 /* AttachmentChipView.swift */; };
@@ -851,6 +852,7 @@
 		C8989F32625522C1AC706047 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF69936DE366B4A1663E549D /* KeychainStore.swift */; };
 		C89FA41B28A75D256F53DD51 /* MediaAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02361C8CFEB835C4EE815ECF /* MediaAttachment.swift */; };
 		C8AB5B8B0D3B2A3863963EA4 /* WikiEventTypeRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD08D23C3A494DECC1E5BED0 /* WikiEventTypeRegistry.swift */; };
+		C8AF7A758A056E253D180C1A /* ForumAccountSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A163F611260DF9260C9C2AA6 /* ForumAccountSheets.swift */; };
 		C908377063169D15834533A7 /* ChecklistBlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4532702E01A34652A0065CAF /* ChecklistBlockView.swift */; };
 		C9A2F0F561B31711CF1357D8 /* GitHubLinkCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5798D1367ED862755773F47 /* GitHubLinkCard.swift */; };
 		C9B55A51942C8DC2FBFA6248 /* PageIntentDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E1BFE6860D1D0210FE16C3 /* PageIntentDock.swift */; };
@@ -922,6 +924,7 @@
 		D7EB2B6E9B8811AFE16FEB0B /* CronJobRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E5A8B266061DACABE48C7A0 /* CronJobRow.swift */; };
 		D807F5C2A489FEB3A21C0D3B /* SkillsFolderPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37F8705B9EC5C5FE00BA5C47 /* SkillsFolderPanel.swift */; };
 		D8A9556BCF421767693C06D4 /* BlueprintBlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DDD6BFCFB600C0007FFDAE4 /* BlueprintBlockView.swift */; };
+		D8DF700A89942799AC80E6DB /* ForumSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45FE6DAEB302B87C17D323FD /* ForumSignIn.swift */; };
 		D8FF212EF1A4F34B1396BB8B /* MaintainerRefTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34893CE30A6CB39845D37812 /* MaintainerRefTests.swift */; };
 		D9166EFFFC5C101E86EA5548 /* WikiReaderPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4416C8A5C2EA53A3D77AE83 /* WikiReaderPane.swift */; };
 		D9668DF7E33202409D20B10A /* ChatHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45B7F0FB83263EA427790C6 /* ChatHistoryStore.swift */; };
@@ -1105,6 +1108,7 @@
 		FE6C3A5FE182E095E3905C05 /* GatewayClient+Cron.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A53D6196EA4E6568BBD951 /* GatewayClient+Cron.swift */; };
 		FE764C0479EC3336AA2D75D3 /* HarnessConnectionStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0675DD9D99175430D720D8A4 /* HarnessConnectionStatus.swift */; };
 		FEB9B9FFEF7987765C37A27B /* HeuristicReasoningSummarizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61AA00A60CDA628433B21798 /* HeuristicReasoningSummarizerTests.swift */; };
+		FF2D12CA8DFB98A1C32ED39D /* ForumSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45FE6DAEB302B87C17D323FD /* ForumSignIn.swift */; };
 		FF4D6A5FE9696323C94608FF /* ForumView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AC44AB11749FAEFB338D159 /* ForumView.swift */; };
 		FF7363DEE2A63F7C8CD06C41 /* GraphsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1906D3C89A86D09447B072BB /* GraphsView.swift */; };
 		FF74C28FBC418297C0E48D4C /* CelebrationPreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 827A47D6E1A8CAFE71466664 /* CelebrationPreferencesTests.swift */; };
@@ -1310,6 +1314,7 @@
 		43767D723416DF6B72C6CC56 /* WikiGraphControlsBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiGraphControlsBar.swift; sourceTree = "<group>"; };
 		437F051D9AE2A5A9F53C5F29 /* FeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedView.swift; sourceTree = "<group>"; };
 		4532702E01A34652A0065CAF /* ChecklistBlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChecklistBlockView.swift; sourceTree = "<group>"; };
+		45FE6DAEB302B87C17D323FD /* ForumSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForumSignIn.swift; sourceTree = "<group>"; };
 		46535B50DC8956C76EF6ACCF /* SessionHealthSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionHealthSample.swift; sourceTree = "<group>"; };
 		467135BD2437BF725C9C314D /* ChatLayoutMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatLayoutMath.swift; sourceTree = "<group>"; };
 		46A53D6196EA4E6568BBD951 /* GatewayClient+Cron.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GatewayClient+Cron.swift"; sourceTree = "<group>"; };
@@ -1546,6 +1551,7 @@
 		A0260AF4E902B40DE01F8296 /* PortalMenuBarExtra.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortalMenuBarExtra.swift; sourceTree = "<group>"; };
 		A057A9F9FF732C18057AFB23 /* PortalVisionDemoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortalVisionDemoUITests.swift; sourceTree = "<group>"; };
 		A06E9202DE8361A6F71A9F7E /* ClarifyRequestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClarifyRequestTests.swift; sourceTree = "<group>"; };
+		A163F611260DF9260C9C2AA6 /* ForumAccountSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForumAccountSheets.swift; sourceTree = "<group>"; };
 		A1717BE151F82544A60DE7A1 /* SessionFileTreePane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionFileTreePane.swift; sourceTree = "<group>"; };
 		A1A334AF9706F31C81931156 /* Portal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Portal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1AFC3A151B98AF8E09BDEC9 /* Forum.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Forum.swift; sourceTree = "<group>"; };
@@ -2165,6 +2171,7 @@
 				55506D93A7C7BEE29EFCBCA2 /* ExportPrimitives.swift */,
 				437F051D9AE2A5A9F53C5F29 /* FeedView.swift */,
 				2678B085DD8763495B099578 /* FlowLayout.swift */,
+				A163F611260DF9260C9C2AA6 /* ForumAccountSheets.swift */,
 				AF2A2FC40DA2328EF1849E80 /* ForumSheets.swift */,
 				6AC44AB11749FAEFB338D159 /* ForumView.swift */,
 				82F8BD0F14BFBFCE4238D977 /* GatewayAvatarPicker.swift */,
@@ -2245,6 +2252,7 @@
 				694563F263FAF44A54A89E47 /* CurriculumStore.swift */,
 				AC3321B36DF417251DB5D64E /* DiagnosticBundle.swift */,
 				82A49B242A9B0DF616F62743 /* FileDownloadManager.swift */,
+				45FE6DAEB302B87C17D323FD /* ForumSignIn.swift */,
 				792393BE54A11E5FB3BD7299 /* ForumStore.swift */,
 				C7D16606E646CC305A7A54C3 /* GatewayClient.swift */,
 				C75C806778B68CEE2AA1F624 /* GatewayClient+Architecture.swift */,
@@ -3144,7 +3152,9 @@
 				1DEF9F4A1F1F89F4B315FAB2 /* FlashcardView.swift in Sources */,
 				89439EF8D3C47E8DF49A1790 /* FlowLayout.swift in Sources */,
 				E3B8AA5A669DBF65C9904262 /* Forum.swift in Sources */,
+				C8AF7A758A056E253D180C1A /* ForumAccountSheets.swift in Sources */,
 				37033F26B51483D391D6A823 /* ForumSheets.swift in Sources */,
+				FF2D12CA8DFB98A1C32ED39D /* ForumSignIn.swift in Sources */,
 				E2451D5D7552BE3B84A83D23 /* ForumStore.swift in Sources */,
 				FF4D6A5FE9696323C94608FF /* ForumView.swift in Sources */,
 				870F1D88511AD652EB784A94 /* GatewayAvatarPicker.swift in Sources */,
@@ -3816,7 +3826,9 @@
 				A8C6BBEA22A937E02F67B97B /* FlashcardView.swift in Sources */,
 				7B4E158468AE29872BD6E32B /* FlowLayout.swift in Sources */,
 				DC04636EEC3EE71C305D0A2F /* Forum.swift in Sources */,
+				1852D64B7C80B7CB92716913 /* ForumAccountSheets.swift in Sources */,
 				3DC731E641979ACC28927F24 /* ForumSheets.swift in Sources */,
+				D8DF700A89942799AC80E6DB /* ForumSignIn.swift in Sources */,
 				E0FEFC332162C23FEDA90CB0 /* ForumStore.swift in Sources */,
 				A8070EAD68B938DE0F9081CD /* ForumView.swift in Sources */,
 				FC9EB3489575D6687DE8EE93 /* GatewayAvatarPicker.swift in Sources */,

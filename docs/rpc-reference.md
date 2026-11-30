@@ -154,7 +154,9 @@ reaches `forum.*` only, and Portal then shows the forum and nothing else; an
 |--------|--------|---------|
 | `forum.whoami` | — | `{me: {id, name, role}, agent: {id, name, mention}}`. **-32601** on gateways without a forum (no Forum surface shown) |
 | `forum.member.list` | — | The owner and every member who can still connect |
-| `forum.member.invite` | `name`, `role` | Add a person → `{member, token}`. The token is shown once. Owner or admin |
+| `forum.member.create` | `username`, `name`, `password`, `role` | Add a person who signs in with a username and a password → `{member}`. Owner or admin |
+| `forum.member.set_password` | `current_password`, `password`, `token` (own); `member_id`, `password` (reset another's) | Change a password. A reset signs that person out everywhere |
+| `forum.logout` | `token` | Sign this device out of its account |
 | `forum.member.revoke` | `member_id` | Stop a member's token working. Owner or admin |
 | `forum.channel.list` | — | Channels by name, each with `last_seq` |
 | `forum.channel.create` | `name`, `topic` | Open a channel → `{channel}` |
@@ -170,6 +172,12 @@ reaches `forum.*` only, and Portal then shows the forum and nothing else; an
 Events `forum.message.posted`, `forum.message.updated` (the agent's reply was
 written or failed), `forum.channel.changed` and `forum.member.changed` are
 pushed to every connected client and applied by `ForumStore`.
+
+Signing in is HTTP, before there is a socket: `POST /v1/forum/login {username,
+password}` → `{member, token}` (`ForumSignIn`). Portal saves the gateway with
+that token as its API key and connects as usual; the password is not kept.
+Whoever holds the gateway's key is prompted to create an `admin` account in
+their own name and is switched to it.
 
 The agent that answers in a channel is never the gateway owner's own: it is
 the channel's `agent_profile`, a separate profile with its own memory and

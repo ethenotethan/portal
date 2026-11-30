@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SwiftUI
 
 /// Someone in the forum on a gateway: its owner, a person the owner invited,
 /// or the agent.
@@ -11,6 +12,9 @@ internal struct ForumPerson: Identifiable, Equatable, Sendable {
     internal let id: String
     internal let name: String
     internal let role: Role
+    /// What the person signs in with. Nil for the harness key's holder and
+    /// for someone who joined from an invitation token.
+    internal var username: String?
 
     /// The owner and admins invite and revoke members and archive channels.
     internal var isManager: Bool { role == .owner || role == .admin }
@@ -22,7 +26,8 @@ internal struct ForumPerson: Identifiable, Equatable, Sendable {
         return ForumPerson(
             id: id,
             name: d["name"]?.stringValue ?? id,
-            role: Role(rawValue: d["role"]?.stringValue ?? "") ?? .member
+            role: Role(rawValue: d["role"]?.stringValue ?? "") ?? .member,
+            username: d["username"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 }
@@ -158,16 +163,25 @@ internal enum ForumChange: Equatable, Sendable {
     }
 }
 
-/// A member the owner just invited, with the token to hand them. The gateway
-/// keeps only the token's digest, so this is the one time it can be shown.
-internal struct ForumInvitation: Equatable, Sendable {
-    internal let member: ForumPerson
-    internal let token: String
+/// What a new account needs: who the person is and what they sign in with.
+internal struct ForumNewAccount: Equatable, Sendable {
+    internal var username = ""
+    internal var name = ""
+    internal var password = ""
+    internal var role: ForumPerson.Role = .member
 
-    /// A link that signs the invited person in when they open it in Portal:
-    /// it carries the gateway this client is connected to and their token.
-    internal func signInLink(gateway: String) -> URL? {
-        PortalDeepLink.forumJoin(gateway: gateway, token: token, name: member.name).url
+    /// Why this cannot be created yet, in words for the form; nil when it can.
+    /// The gateway checks again: this only saves a round trip.
+    internal var problem: String? {
+        let user = username.trimmingCharacters(in: .whitespaces).lowercased()
+        if user.range(of: "^[a-z0-9][a-z0-9._-]{1,31}$", options: .regularExpression) == nil {
+            return "A username is 2 to 32 characters: letters, digits, dot, dash or underscore."
+        }
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { return "A name is required." }
+        if password.count < ForumSignIn.minimumPasswordLength {
+            return "A password is at least \(ForumSignIn.minimumPasswordLength) characters."
+        }
+        return nil
     }
 }
 
@@ -245,7 +259,13 @@ internal protocol ForumGateway: AnyObject, Sendable {
 
     func forumWhoami() async throws -> ForumIdentity?
     func forumMembers() async throws -> [ForumPerson]
-    func forumInvite(name: String, role: ForumPerson.Role) async throws -> ForumInvitation
+    func forumCreateAccount(_ account: ForumNewAccount) async throws -> ForumPerson
+    /// Change this client's own password; `token` keeps this device signed in.
+    func forumChangePassword(current: String, new: String, token: String) async throws
+    /// Set someone else's password, which signs them out everywhere.
+    func forumResetPassword(memberID: String, password: String) async throws
+    /// Sign this device out of its account.
+    func forumLogout(token: String) async throws
     func forumRevoke(memberID: String) async throws
     func forumChannels() async throws -> [ForumChannel]
     func forumCreateChannel(name: String, topic: String) async throws -> ForumChannel
@@ -279,5 +299,18 @@ internal struct ForumJoinRequest: Identifiable, Equatable, Sendable {
     /// What the saved gateway is called in Portal's gateway switcher.
     internal var gatewayName: String {
         name.isEmpty ? "Forum · \(host)" : "Forum · \(host) (\(name))"
+    }
+}
+
+private struct OpenForumSignInKey: EnvironmentKey {
+    static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// Opens the username-and-password sign-in form. Set at the app's root so
+    /// the first-run screen can offer it before any gateway is configured.
+    internal var openForumSignIn: (@MainActor () -> Void)? {
+        get { self[OpenForumSignInKey.self] }
+        set { self[OpenForumSignInKey.self] = newValue }
     }
 }

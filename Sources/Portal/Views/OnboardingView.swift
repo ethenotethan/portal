@@ -9,6 +9,7 @@ struct OnboardingView: View {
     @State private var testing = false
     @State private var testResult: String?
     @State private var showCFAuth = false
+    @Environment(\.openForumSignIn) private var openForumSignIn
 
     var body: some View {
         #if os(macOS)
@@ -101,6 +102,14 @@ struct OnboardingView: View {
                     }
                     .portalButton(prominent: true)
                     .disabled(settings.gatewayURL.isEmpty || (settings.needsCFAuth && settings.cfAuthCookie == nil))
+                }
+
+                if let openForumSignIn {
+                    Button("Sign in with a username instead", action: openForumSignIn)
+                        .buttonStyle(.plain)
+                        .font(.callout)
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityIdentifier("signInWithUsername")
                 }
 
                 if let result = testResult {
@@ -240,6 +249,14 @@ struct OnboardingView: View {
                         .disabled(settings.gatewayURL.isEmpty || (settings.needsCFAuth && settings.cfAuthCookie == nil))
                     }
                     .padding(.top, 8)
+
+                    if let openForumSignIn {
+                        Button("Sign in with a username instead", action: openForumSignIn)
+                            .buttonStyle(.plain)
+                            .font(.callout)
+                            .foregroundStyle(Theme.accent)
+                            .accessibilityIdentifier("signInWithUsername")
+                    }
 
                     if !gatewayClientWrapper.log.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {

@@ -23,15 +23,31 @@ extension GatewayClient: ForumGateway {
         return (result["members"]?.arrayValue ?? []).compactMap { ForumPerson.from($0.dictionaryValue) }
     }
 
-    internal func forumInvite(name: String, role: ForumPerson.Role) async throws -> ForumInvitation {
-        let result = try forumResult(await call("forum.member.invite", params: [
-            "name": AnyCodable(name), "role": AnyCodable(role.rawValue),
+    internal func forumCreateAccount(_ account: ForumNewAccount) async throws -> ForumPerson {
+        let result = try forumResult(await call("forum.member.create", params: [
+            "username": AnyCodable(account.username), "name": AnyCodable(account.name),
+            "password": AnyCodable(account.password), "role": AnyCodable(account.role.rawValue),
         ]))
-        guard let member = ForumPerson.from(result["member"]?.dictionaryValue),
-              let token = result["token"]?.stringValue, !token.isEmpty else {
-            throw GatewayError.rpcError(JSONRPCError(code: -32603, message: "The gateway returned no invitation."))
+        guard let member = ForumPerson.from(result["member"]?.dictionaryValue) else {
+            throw GatewayError.rpcError(JSONRPCError(code: -32603, message: "The gateway returned no account."))
         }
-        return ForumInvitation(member: member, token: token)
+        return member
+    }
+
+    internal func forumChangePassword(current: String, new: String, token: String) async throws {
+        _ = try forumResult(await call("forum.member.set_password", params: [
+            "current_password": AnyCodable(current), "password": AnyCodable(new), "token": AnyCodable(token),
+        ]))
+    }
+
+    internal func forumResetPassword(memberID: String, password: String) async throws {
+        _ = try forumResult(await call("forum.member.set_password", params: [
+            "member_id": AnyCodable(memberID), "password": AnyCodable(password),
+        ]))
+    }
+
+    internal func forumLogout(token: String) async throws {
+        _ = try forumResult(await call("forum.logout", params: ["token": AnyCodable(token)]))
     }
 
     internal func forumRevoke(memberID: String) async throws {

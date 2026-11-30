@@ -37,6 +37,12 @@ internal final class ForumStore: ObservableObject {
 
     internal var me: ForumPerson? { identity?.me }
 
+    /// True when this client is on the gateway's key and nobody has an admin
+    /// account yet: the moment to make one in the key holder's own name.
+    internal var needsAdminAccount: Bool {
+        me?.role == .owner && !members.contains { $0.role == .admin }
+    }
+
     /// True when this connection reaches the forum and nothing else, so the
     /// rest of the app has nothing to show.
     internal var isForumOnly: Bool { me?.isForumOnly ?? false }
@@ -215,16 +221,53 @@ internal final class ForumStore: ObservableObject {
         }
     }
 
-    internal func invite(name: String, role: ForumPerson.Role) async -> ForumInvitation? {
+    /// Create an account someone signs in with. Nil when the gateway refused;
+    /// the reason is in `failure`.
+    internal func createAccount(_ account: ForumNewAccount) async -> ForumPerson? {
         guard let client else { return nil }
         do {
-            let invitation = try await client.forumInvite(name: name, role: role)
-            members = members.filter { $0.id != invitation.member.id } + [invitation.member]
+            let member = try await client.forumCreateAccount(account)
+            members = members.filter { $0.id != member.id } + [member]
             failure = nil
-            return invitation
+            return member
         } catch {
-            failure = Self.describe(error, doing: "invite \(name)")
+            failure = Self.describe(error, doing: "create the account")
             return nil
+        }
+    }
+
+    internal func changePassword(current: String, new: String, token: String) async -> Bool {
+        guard let client else { return false }
+        do {
+            try await client.forumChangePassword(current: current, new: new, token: token)
+            failure = nil
+            return true
+        } catch {
+            failure = Self.describe(error, doing: "change the password")
+            return false
+        }
+    }
+
+    internal func resetPassword(memberID: String, password: String) async -> Bool {
+        guard let client else { return false }
+        do {
+            try await client.forumResetPassword(memberID: memberID, password: password)
+            failure = nil
+            return true
+        } catch {
+            failure = Self.describe(error, doing: "reset the password")
+            return false
+        }
+    }
+
+    /// Tell the gateway this device is signing out, so its token stops
+    /// working. Best effort: the caller forgets the token either way.
+    internal func signOut(token: String) async {
+        do {
+            try await client?.forumLogout(token: token)
+        } catch {
+            // Not shown: the reader is leaving, and the token is dropped here regardless.
+            // It stays valid on the gateway until its account's password changes.
         }
     }
 
