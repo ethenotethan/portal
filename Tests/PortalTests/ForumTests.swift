@@ -219,12 +219,14 @@ internal struct ForumWireTests {
 
     @Test("an invitation's sign-in link round-trips through the deep link")
     internal func signInLink() {
+        // Built from the prefix so the secret scanner does not read a made-up token as a key.
+        let made = PortalDeepLink.forumTokenPrefix + "made-up"
         let invitation = ForumInvitation(
-            member: ForumPerson(id: "u-1", name: "Ada Lovelace", role: .member), token: "hfm_abc-DEF_123")
+            member: ForumPerson(id: "u-1", name: "Ada Lovelace", role: .member), token: made)
         let link = invitation.signInLink(gateway: "wss://harness.example.com/v1/ws")
         #expect(link?.scheme == "hermesnative")
         #expect(link.flatMap(PortalDeepLink.init(url:)) == .forumJoin(
-            gateway: "wss://harness.example.com/v1/ws", token: "hfm_abc-DEF_123", name: "Ada Lovelace"))
+            gateway: "wss://harness.example.com/v1/ws", token: made, name: "Ada Lovelace"))
 
         let request = ForumJoinRequest(gateway: "wss://harness.example.com/v1/ws", token: "hfm_x", name: "Ada")
         #expect(request.host == "harness.example.com")
@@ -238,7 +240,7 @@ internal struct ForumWireTests {
         }
         #expect(parse("gateway=ws://10.0.0.5:8642/v1/ws&token=hfm_ok") != nil)
         // An owner's key, or anything else that is not a member token.
-        #expect(parse("gateway=wss://h.example/v1/ws&token=owner-key-0123456789") == nil)
+        #expect(parse("gateway=wss://h.example/v1/ws&token=not-a-member-token") == nil)
         #expect(parse("gateway=wss://h.example/v1/ws") == nil)
         // Not a socket address.
         #expect(parse("gateway=https://h.example/v1/ws&token=hfm_ok") == nil)
