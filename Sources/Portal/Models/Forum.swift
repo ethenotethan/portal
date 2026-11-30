@@ -102,6 +102,38 @@ internal struct ForumMessage: Identifiable, Equatable, Sendable {
     }
 }
 
+/// One row of what the agent did to write a reply: something said to it,
+/// something it said, or a tool it used (by name and a short preview, never
+/// the tool's output).
+internal struct ForumSessionRow: Identifiable, Equatable, Sendable {
+    internal enum Kind: Equatable, Sendable {
+        case said(byAgent: Bool, text: String)
+        case tool(name: String, preview: String)
+    }
+
+    internal let id: Int
+    internal let kind: Kind
+
+    internal static func rows(from list: [AnyCodable]) -> [ForumSessionRow] {
+        var rows: [ForumSessionRow] = []
+        for item in list {
+            guard let d = item.dictionaryValue else { continue }
+            switch d["role"]?.stringValue {
+            case "tool":
+                rows.append(ForumSessionRow(id: rows.count, kind: .tool(
+                    name: d["name"]?.stringValue ?? "tool", preview: d["context"]?.stringValue ?? "")))
+            case "user", "assistant":
+                guard let text = d["text"]?.stringValue, !text.isEmpty else { continue }
+                rows.append(ForumSessionRow(id: rows.count, kind: .said(
+                    byAgent: d["role"]?.stringValue == "assistant", text: text)))
+            default:
+                continue
+            }
+        }
+        return rows
+    }
+}
+
 /// A forum change the gateway pushed to every connected client.
 internal enum ForumChange: Equatable, Sendable {
     /// A message was posted, or the agent's reply was written or failed. Both
@@ -227,6 +259,9 @@ internal protocol ForumGateway: AnyObject, Sendable {
     /// The posted message and, when it mentioned the agent, the agent's
     /// placeholder reply.
     func forumPost(channelID: String, body: String, threadID: String?) async throws -> [ForumMessage]
+    /// What the agent did to write `messageID`, an agent reply. The session is
+    /// the channel agent's, which no client's own session list holds.
+    func forumThreadSession(messageID: String) async throws -> [ForumSessionRow]
 }
 
 /// A sign-in link the reader opened: the gateway to connect to and the token

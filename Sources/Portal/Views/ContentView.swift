@@ -378,9 +378,7 @@ internal struct ContentView: View {
             .tag(4)
 
             if capabilitiesStore.capabilities.supportsForum {
-                ForumView(
-                    onOpenSession: openForumSession, gatewayAddress: settings.gatewayURL,
-                    onSignOut: signOutOfForum)
+                ForumView(gatewayAddress: settings.gatewayURL, onSignOut: signOutOfForum)
                     .environmentObject(forumStore)
                     .tabItem {
                         Label("Forum", systemImage: "number")
@@ -1271,9 +1269,7 @@ internal struct ContentView: View {
             }
 
             if showForum {
-                ForumView(
-                    onOpenSession: openForumSession, gatewayAddress: settings.gatewayURL,
-                    onSignOut: signOutOfForum)
+                ForumView(gatewayAddress: settings.gatewayURL, onSignOut: signOutOfForum)
                     .environmentObject(forumStore)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.background)
@@ -1687,20 +1683,6 @@ spawnTreeStore.subscribe(to: client)
         if settings.savedGateways.isEmpty {
             settings.apiKey = ""
             settings.isConfigured = false
-        }
-    }
-
-    /// Open the session that wrote an agent reply in the forum. The reply
-    /// names the stored id; the list may not have loaded it yet.
-    private func openForumSession(_ sessionID: String) {
-        Task { @MainActor in
-            if !resolveAndSelectSession(sessionID) {
-                await sessionList.refreshSessions()
-                // A forum session belongs to the channel's agent profile, which this
-                // list may not show. Stay on the forum rather than land on nothing.
-                guard resolveAndSelectSession(sessionID) else { return }
-            }
-            revealChatSurface()
         }
     }
 

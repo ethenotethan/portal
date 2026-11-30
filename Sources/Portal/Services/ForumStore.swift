@@ -239,6 +239,20 @@ internal final class ForumStore: ObservableObject {
         }
     }
 
+    /// What the agent did to write one of its replies. Nil when it could not
+    /// be read; the reason is in `failure`.
+    internal func threadSession(messageID: String) async -> [ForumSessionRow]? {
+        guard let client else { return nil }
+        do {
+            let rows = try await client.forumThreadSession(messageID: messageID)
+            failure = nil
+            return rows
+        } catch {
+            failure = Self.describe(error, doing: "read the agent's session")
+            return nil
+        }
+    }
+
     // MARK: - Reading
 
     /// A channel's top-level messages, oldest first.
