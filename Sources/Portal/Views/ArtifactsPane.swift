@@ -273,6 +273,30 @@ internal struct ArtifactDetailView: View, Equatable {
     nonisolated internal static func == (lhs: ArtifactDetailView, rhs: ArtifactDetailView) -> Bool {
         lhs.artifact == rhs.artifact
     }
+
+    internal static func showsExpandControl(isRenderedTab: Bool, isIOS: Bool) -> Bool {
+        ArtifactDetailBody.showsExpandControl(isRenderedTab: isRenderedTab, isIOS: isIOS)
+    }
+
+    /// The detail follows links between artifacts: the body is drawn for
+    /// whichever one the reader has clicked through to.
+    internal var body: some View {
+        ArtifactLinkTrail(root: artifact) { shown in
+            ArtifactDetailBody(artifact: shown)
+                .equatable()
+        }
+    }
+}
+
+/// One artifact's Rendered / History detail. Equatable for the same reason
+/// as `ArtifactDetailView`: a followed artifact is resolved by a view that
+/// observes the whole store.
+internal struct ArtifactDetailBody: View, Equatable {
+    internal let artifact: LivingArtifact
+
+    nonisolated internal static func == (lhs: ArtifactDetailBody, rhs: ArtifactDetailBody) -> Bool {
+        lhs.artifact == rhs.artifact
+    }
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject internal var gatewayClientWrapper: GatewayClientWrapper
     @EnvironmentObject private var capabilitiesStore: GatewayCapabilitiesStore
