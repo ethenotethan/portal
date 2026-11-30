@@ -1692,6 +1692,7 @@ struct InlineHTMLView: View {
 #if os(macOS)
 struct InlineHTMLNSView: NSViewRepresentable {
     let html: String
+    @Environment(\.openArtifactLink) private var openArtifactLink
     internal let onArtifactIntent: ((HTMLArtifactIntentRequest) -> Void)?
     internal let statusMarks: [HTMLArtifactIntentBridge.StatusMark]
     internal let onArtifactQuery: ((HTMLArtifactQueryRequest) -> Void)?
@@ -1771,6 +1772,7 @@ struct InlineHTMLNSView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.onArtifactIntent = onArtifactIntent
         context.coordinator.onArtifactQuery = onArtifactQuery
+        context.coordinator.onArtifactLink = openArtifactLink
         context.coordinator.comments = comments
         context.coordinator.pointerLock.onLockChange = onPointerLockChange
         if context.coordinator.lastLoadedHTML != html {
@@ -1807,6 +1809,7 @@ internal final class InputCapturingWebView: WKWebView {
 #else
 struct InlineHTMLUIView: UIViewRepresentable {
     let html: String
+    @Environment(\.openArtifactLink) private var openArtifactLink
     internal let onArtifactIntent: ((HTMLArtifactIntentRequest) -> Void)?
     internal let statusMarks: [HTMLArtifactIntentBridge.StatusMark]
     internal let onArtifactQuery: ((HTMLArtifactQueryRequest) -> Void)?
@@ -1867,6 +1870,7 @@ struct InlineHTMLUIView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.onArtifactIntent = onArtifactIntent
         context.coordinator.onArtifactQuery = onArtifactQuery
+        context.coordinator.onArtifactLink = openArtifactLink
         context.coordinator.comments = comments
         if context.coordinator.lastLoadedHTML != html {
             context.coordinator.lastLoadedHTML = html
@@ -1887,6 +1891,10 @@ final class HTMLNavigationDelegate: NSObject, WKNavigationDelegate {
     var lastLoadedHTML: String?
     internal var onArtifactIntent: ((HTMLArtifactIntentRequest) -> Void)?
     internal var onArtifactQuery: ((HTMLArtifactQueryRequest) -> Void)?
+    /// Follows a link to another artifact (`<a href="artifact:<id>">`). Nil
+    /// where there is nowhere to follow it to; the navigation is cancelled
+    /// either way.
+    internal var onArtifactLink: ((String) -> Void)?
     /// Per-webview capability known only to the isolated content world and
     /// the native navigation delegate. The page cannot auto-submit an action.
     internal let nonce = UUID().uuidString
@@ -2003,6 +2011,19 @@ final class HTMLNavigationDelegate: NSObject, WKNavigationDelegate {
             return
         }
         if let url = navigationAction.request.url, handleCommentNavigation(url) {
+            decisionHandler(.cancel)
+            return
+        }
+        if let url = navigationAction.request.url,
+           url.scheme?.lowercased() == HTMLArtifactLink.scheme {
+            // Only a link activation is followed, so a page that sets
+            // `location` to another artifact moves nothing. WebKit reports a
+            // script's own `a.click()` as an activation too; that is accepted,
+            // since the target is only ever another artifact and Back undoes it.
+            if navigationAction.navigationType == .linkActivated,
+               let link = HTMLArtifactLink(url: url) {
+                onArtifactLink?(link.artifactID)
+            }
             decisionHandler(.cancel)
             return
         }

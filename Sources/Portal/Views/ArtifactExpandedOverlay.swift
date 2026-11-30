@@ -7,6 +7,26 @@ internal struct ArtifactExpandedOverlay: View {
     internal let artifact: LivingArtifact
     internal let onDismiss: () -> Void
 
+    internal init(artifact: LivingArtifact, onDismiss: @escaping () -> Void) {
+        self.artifact = artifact
+        self.onDismiss = onDismiss
+    }
+
+    /// Links between artifacts are followed in place; collapsing leaves the
+    /// overlay from wherever the reader ended up.
+    internal var body: some View {
+        ArtifactLinkTrail(root: artifact) { shown in
+            ArtifactExpandedBody(artifact: shown, onDismiss: onDismiss)
+                .id(shown.id)
+        }
+        .background(Theme.background)
+    }
+}
+
+internal struct ArtifactExpandedBody: View {
+    internal let artifact: LivingArtifact
+    internal let onDismiss: () -> Void
+
     @EnvironmentObject private var gatewayClientWrapper: GatewayClientWrapper
     @EnvironmentObject private var capabilitiesStore: GatewayCapabilitiesStore
     @ObservedObject private var store = ArtifactStore.shared

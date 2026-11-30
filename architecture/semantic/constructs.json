@@ -4447,7 +4447,7 @@
       "summary": "`ActivityInboxView` shows the `ActivityItem` list from `ActivityInboxViewModel` inside a `NavigationStack`. It has an empty state, an error line and navigation to `ActivityDetailView`. Row context menus and toolbar buttons call `markRead`, `dismiss`, `markAllRead`, `clearAll` and `refresh`, and the view refreshes in a `.task` when it appears."
     },
     {
-      "cited_hash": "5d61e90d475a2e66a698165c214fee6672558537c29f3dd9595d6bc9fda7df94",
+      "cited_hash": "b5b8393fb5837903e6a4a85402a21606ba11f120bb7eb0d9d66642e227b15432",
       "evidence": [
         {
           "line": 9,
@@ -4455,37 +4455,68 @@
           "text": "internal struct ArtifactCanvasView: View {"
         },
         {
+          "line": 10,
+          "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
+          "text": "@ObservedObject private var store = ArtifactStore.shared"
+        },
+        {
+          "line": 26,
+          "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
+          "text": "@AppStorage(\"artifactViewMode\") private var viewMode: ViewMode = .list"
+        },
+        {
           "line": 51,
           "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
           "text": ".task { await store.pull() }"
+        },
+        {
+          "line": 54,
+          "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
+          "text": ".onChange(of: store.sortedArtifactIDs) { _, newIDs in"
+        },
+        {
+          "line": 62,
+          "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
+          "text": "ArtifactExpandedOverlay(artifact: artifact) {"
+        },
+        {
+          "line": 89,
+          "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
+          "text": "Task { await store.pull() }"
         }
       ],
       "fields": {
         "entry_triggers": [
-          "trigger-2b0e66e5fa92",
           "trigger-5ccb880b41db",
+          "trigger-6e25ddc35707",
           "trigger-86901d8d660a",
-          "trigger-ba8f89d09d91",
-          "trigger-c0e5380c0c21",
-          "trigger-d2b7eafe9062",
-          "trigger-ef57759bd9ba"
+          "trigger-96f63ce7d9e8",
+          "trigger-aaac68b74ce1",
+          "trigger-ef57759bd9ba",
+          "trigger-f2a37a8f828c"
         ],
         "owns_state_in": [
+          "state:artifact-intents:ArtifactStore.idempotencyKeys",
+          "state:artifact-intents:ArtifactStore.querySubscriptions",
+          "state:artifact-intents:ArtifactStore.queryTasks",
+          "state:artifact-intents:ArtifactStore.sortedArtifactsCache",
           "store:artifact-intents:ArtifactQueryStateStore",
+          "store:local-services:ArtifactCommentStore",
           "subscriber:ArtifactStore"
         ]
       },
       "key": "page:artifacts",
       "kind": "page",
-      "model": "us.anthropic.claude-fable-5-1",
+      "model": "us.anthropic.claude-fable-5-2",
       "open_questions": [
-        "How `canvasBody`, `listBody`, and `reconcileLayout` persist layout under `artifactCanvasLayout.v1` is truncated.",
-        "Why `ArtifactDetailView` drives `CronListViewModel` refreshes is not visible here.",
-        "`ArtifactQueryStateStore` is a member but does not appear in the excerpt; its role on this page is not shown."
+        "Where `ArtifactListRow` calls `remove` and `ArtifactMaintenanceSection` calls `setMaintainers` on `ArtifactStore` is outside the excerpt.",
+        "Why `ArtifactDetailBody` calls `setGatewayClient` and `refreshJobs` on `CronListViewModel` is not visible in the excerpt.",
+        "`ArtifactCommentStore` and `ArtifactQueryStateStore` are members but do not appear in the excerpt; their role on this page is not shown.",
+        "`canvasBody`, `listBody` and `reconcileLayout` are truncated, so how the layout is persisted under `artifactCanvasLayout.v1` is not shown."
       ],
-      "purpose": "The architecture spec describes a living artifact as a named, persistent object the agent maintains across turns and sessions, one that accumulates revisions and may carry its own verbs so the user acts on the thing itself. This page is where the person running Portal finds those objects outside any single conversation, resyncs them from the harness, and expands one into a full control surface. Without it artifacts remain pictures inside the message that produced them.",
-      "source_revision": "570a8cf12cc1b6c4a976005ef9d30e1cd85bfb59",
-      "summary": "`ArtifactCanvasView` is the living-artifacts page. It observes `ArtifactStore.shared`, pulls from the harness on appear and via a resync button, renders artifacts as a list or a dashboard canvas with preview or full cells, reconciles the canvas layout when `sortedArtifactIDs` change, and expands a chosen artifact in place through `ArtifactExpandedOverlay`."
+      "purpose": "The architecture spec describes a living artifact as a named, persistent object the agent maintains across turns and sessions, which accumulates revisions and may carry its own verbs. This page gives the person running Portal one place to find those objects outside the conversation that produced them, resync them, and open one full-screen as a control surface. Without it, a living artifact would have no standing home to be browsed and acted on; that last consequence is inferred from the code.",
+      "source_revision": "45a99db979d2796fb7ff324f7e9f62aca9c297f2",
+      "summary": "`ArtifactCanvasView` is the root of the Artifacts page. It observes `ArtifactStore.shared`, calls `store.pull()` on appear and from a toolbar resync button, shows an empty state or a list or canvas body chosen by `viewMode`, reconciles the canvas layout when `store.sortedArtifactIDs` changes, and expands a chosen artifact in place through `ArtifactExpandedOverlay`."
     },
     {
       "cited_hash": "a03f84bc95575bf3b209c0875cd460c37af517826b77fc2cfe264fa8b5ebe571",
