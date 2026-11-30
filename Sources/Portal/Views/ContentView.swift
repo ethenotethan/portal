@@ -56,6 +56,10 @@ internal struct ContentView: View {
     /// generates one, cleared once Learning has consumed it.
     @State private var pendingCurriculumID: String?
     @State private var showArtifactsPane = false
+    @State private var showForum = false
+    /// A sign-in link the reader opened, held until they confirm the gateway it names.
+    @State private var pendingForumJoin: ForumJoinRequest?
+    @StateObject private var forumStore = ForumStore()
     @State private var showFiles = false
     @State private var selectedTab = 0
     @State private var isCreatingSession = false
@@ -87,7 +91,12 @@ internal struct ContentView: View {
 
     var body: some View {
         Group {
-            if settings.isConfigured {
+            if settings.isConfigured, forumStore.isForumOnly {
+                // Connected with a member's token: the gateway answers this
+                // connection for the forum and nothing else, so that is the app.
+                ForumView(gatewayAddress: settings.gatewayURL, onSignOut: signOutOfForum)
+                    .environmentObject(forumStore)
+            } else if settings.isConfigured {
                 #if os(iOS)
                 iosLayout
                 #else
@@ -126,6 +135,26 @@ internal struct ContentView: View {
         // Everything that isn't our scheme falls through to `.systemAction`
         // (browser, mail, etc.). The OS-delivered URL path stays on
         // `.onOpenURL` in each layout; this only governs in-app taps.
+        // A sign-in link has to work before Portal is set up and while it shows
+        // only the forum, where neither layout (and so neither layout's
+        // `.onOpenURL`) is on screen. Other links stay with the layouts.
+        .onOpenURL { url in
+            if case .forumJoin(let gateway, let token, let name) = PortalDeepLink(url: url) {
+                pendingForumJoin = ForumJoinRequest(gateway: gateway, token: token, name: name)
+            }
+        }
+        .alert(
+            "Sign in to this forum?",
+            isPresented: Binding(get: { pendingForumJoin != nil }, set: { if !$0 { pendingForumJoin = nil } }),
+            presenting: pendingForumJoin
+        ) { request in
+            Button("Sign in") { joinForum(request) }
+            Button("Cancel", role: .cancel) {}
+        } message: { request in
+            Text("Portal will connect to \(request.host)"
+                 + (request.name.isEmpty ? "" : " as \(request.name)")
+                 + ". Only continue if someone you trust sent you this link: that gateway will see what you write there.")
+        }
         .environment(\.openURL, OpenURLAction { url in
             guard PortalDeepLink(url: url) != nil else { return .systemAction }
             handleDeepLink(url)
@@ -347,6 +376,18 @@ internal struct ContentView: View {
                 Label("Artifacts", systemImage: "internaldrive")
             }
             .tag(4)
+
+            if capabilitiesStore.capabilities.supportsForum {
+                ForumView(
+                    onOpenSession: openForumSession, gatewayAddress: settings.gatewayURL,
+                    onSignOut: signOutOfForum)
+                    .environmentObject(forumStore)
+                    .tabItem {
+                        Label("Forum", systemImage: "number")
+                    }
+                    .badge(forumStore.hasUnread ? Text("•") : nil)
+                    .tag(40)
+            }
 
             NavigationStack {
                 FeedView()
@@ -596,7 +637,7 @@ internal struct ContentView: View {
     private var isOverlayActive: Bool {
         showCronDashboard || showLiveSessions || showActivitySheet
             || showFeedSheet || showSkills || showGraphs || showLearning
-            || showArtifactsPane || showFiles || showSettingsOverlay
+            || showArtifactsPane || showFiles || showForum || showSettingsOverlay
     }
 
     private var overlayTitle: String {
@@ -604,6 +645,7 @@ internal struct ContentView: View {
         if showGraphs { return "Graphs" }
         if showArtifactsPane { return "Artifacts" }
         if showFiles { return "Files" }
+        if showForum { return "Forum" }
         if showFeedSheet { return "Feed" }
         if showSkills { return "Skills" }
         if showLiveSessions { return "Sessions" }
@@ -722,6 +764,7 @@ internal struct ContentView: View {
         showGraphs = false
         showArtifactsPane = false
         showFiles = false
+        showForum = false
         showFeedSheet = false
         showLearning = false
         showSettingsOverlay = false
@@ -1022,6 +1065,21 @@ internal struct ContentView: View {
             .toolbarIcon(.artifacts)
             .keyboardShortcut("d", modifiers: .command)
             .accessibilityLabel("Artifacts")
+
+            // Channels everyone on this gateway shares. Only where the
+            // gateway has a forum.
+            if capabilitiesStore.capabilities.supportsForum {
+                Button {
+                    closeAllOverlays()
+                    showForum = true
+                } label: {
+                    Label("Forum", systemImage: forumStore.hasUnread
+                          ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
+                        .labelStyle(.iconOnly)
+                }
+                .toolbarIcon(.forum)
+                .accessibilityLabel(forumStore.hasUnread ? "Forum, unread messages" : "Forum")
+            }
         }
         .foregroundStyle(Theme.primary)
     }
@@ -1202,6 +1260,16 @@ internal struct ContentView: View {
             if showFiles {
                 FilesBrowserView()
                     .environmentObject(gatewayClientWrapper)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.background)
+                    .transition(.opacity)
+            }
+
+            if showForum {
+                ForumView(
+                    onOpenSession: openForumSession, gatewayAddress: settings.gatewayURL,
+                    onSignOut: signOutOfForum)
+                    .environmentObject(forumStore)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.background)
                     .transition(.opacity)
@@ -1488,6 +1556,7 @@ internal struct ContentView: View {
         activityInbox.setGatewayClient(client)
         SkillStore.shared.setGatewayClient(client)
         ArtifactStore.shared.setClient(client)
+        forumStore.setClient(client)
         LearningStore.shared.setClient(client)
         observeChatRunState()
 spawnTreeStore.subscribe(to: client)
@@ -1597,6 +1666,39 @@ spawnTreeStore.subscribe(to: client)
         return true
     }
 
+    /// Sign in from an invitation the reader confirmed: the forum becomes a
+    /// saved gateway under their name, and the active one.
+    private func joinForum(_ request: ForumJoinRequest) {
+        settings.addGateway(name: request.gatewayName, url: request.gateway, apiKey: request.token)
+        // A first launch has no gateway yet; this is what onboarding would have done.
+        settings.validate()
+    }
+
+    /// Leave a forum joined from an invitation: forget its gateway and token.
+    /// Another saved gateway takes over; with none left, Portal returns to setup.
+    private func signOutOfForum() {
+        guard let active = settings.savedGateways.first(where: settings.isActive) else { return }
+        settings.removeGateway(active)
+        if settings.savedGateways.isEmpty {
+            settings.apiKey = ""
+            settings.isConfigured = false
+        }
+    }
+
+    /// Open the session that wrote an agent reply in the forum. The reply
+    /// names the stored id; the list may not have loaded it yet.
+    private func openForumSession(_ sessionID: String) {
+        Task { @MainActor in
+            if !resolveAndSelectSession(sessionID) {
+                await sessionList.refreshSessions()
+                // A forum session belongs to the channel's agent profile, which this
+                // list may not show. Stay on the forum rather than land on nothing.
+                guard resolveAndSelectSession(sessionID) else { return }
+            }
+            revealChatSurface()
+        }
+    }
+
     /// Dispatch `hermesnative://` URLs to the right in-app action. Both
     /// platforms attach this to their root view via `.onOpenURL`. The URL
     /// scheme is registered in Portal-{macOS,iOS}/Info.plist; see
@@ -1622,6 +1724,9 @@ spawnTreeStore.subscribe(to: client)
             showActivitySheet = true
         case .xOAuth(let code, let state):
             Task { await xAuth.handleCallback(code: code, state: state) }
+        case .forumJoin(let gateway, let token, let name):
+            // Reached from an in-app tap; the OS-delivered link is caught at the root.
+            pendingForumJoin = ForumJoinRequest(gateway: gateway, token: token, name: name)
         }
     }
 

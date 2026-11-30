@@ -48,6 +48,7 @@ enum GatewayEvent {
         case .artifactChanged: "artifact.changed"
         case .artifactQueryChanged: "artifact.query.changed"
         case .artifactCommentChanged: "artifact.comment.changed"
+        case .forumChanged: "forum.changed"
         case .learningChanged: "learning.changed"
         case .architectureChanged: "architecture.changed"
         case .serviceLog: "service.log"
@@ -185,6 +186,10 @@ enum GatewayEvent {
     // A comment pinned to an artifact was added, resolved, reopened or deleted
     // (`change`); `open` is how many are left open. Clients refetch the list.
     case artifactCommentChanged(artifactID: String, commentID: String, change: String, open: Int)
+
+    // The forum on this gateway changed: a message was posted or an agent
+    // reply settled, or the channel or member list moved (`forum.*` events).
+    case forumChanged(ForumChange)
 
     // Learning surface (course/deck/progress mutations — metadata only;
     // clients refetch via learning.course.get / learning.deck.get)
@@ -390,6 +395,10 @@ enum GatewayEvent {
                 change: p["change"]?.stringValue ?? "",
                 open: p["open"]?.intValue ?? 0
             )
+
+        case "forum.message.posted", "forum.message.updated", "forum.channel.changed", "forum.member.changed":
+            guard let change = ForumChange.from(type: type, payload: p) else { return .unknown(type: type) }
+            return .forumChanged(change)
 
         case "learning.changed":
             return .learningChanged(

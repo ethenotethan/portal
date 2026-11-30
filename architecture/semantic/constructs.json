@@ -1241,6 +1241,33 @@
       "summary": "`GatewayClient+Files` is a `client_extension` of `GatewayClient` in `hermes-services` that implements the `files` JSON-RPC namespace. Calls route through `GatewayClient`, which `docs/rpc-reference.md` says dispatches outbound RPCs via `GatewayClient.call`. Mapped callers are `CodeGraphSource` and `FilesBrowserViewModel`."
     },
     {
+      "cited_hash": "49427e6fadbc1b708ec8461213c893c3032fe24af921f1789b312a99d3481243",
+      "evidence": [
+        {
+          "line": 32,
+          "path": "Sources/Portal/Services/GatewayClient.swift",
+          "text": "/// WebSocket client for the Hermes gateway JSON-RPC protocol."
+        }
+      ],
+      "fields": {
+        "wraps": [
+          "endpoint:jsonrpc:forum"
+        ]
+      },
+      "key": "client:hermes-services:GatewayClient+Forum",
+      "kind": "client",
+      "model": "us.anthropic.claude-fable-5-2",
+      "open_questions": [
+        "How are gateway errors from `forum` calls mapped or surfaced? No excerpt shows it.",
+        "No excerpt of `GatewayClient+Forum.swift` was supplied; the evidence line is the `GatewayClient` declaration cited by `docs/GLOSSARY.md`.",
+        "What product feature in Portal uses the `forum` namespace, and does it apply to Centaur or Hermes Standard as well?",
+        "Which `forum` JSON-RPC methods does the extension call, and with what parameters and result types?"
+      ],
+      "purpose": "Inferred from the map alone, since no doc paragraph names this extension: it gives Portal a way to reach the gateway's `forum` namespace over the WebSocket that `GatewayClient` already holds, so forum calls reuse that client's keepalive, reconnect and session resume instead of a second connection. Without it, whatever in Portal depends on `forum` methods would have no path to the gateway. What the forum feature offers the person running Portal is not stated in the packet.",
+      "source_revision": "f24cfb8bd8b896894e00d0c6f720ad97e652a687",
+      "summary": "`GatewayClient+Forum` is a client extension of `GatewayClient` in the `hermes-services` component. Mechanically it implements the `forum` JSON-RPC namespace and routes through `GatewayClient`, the WebSocket JSON-RPC client for the gateway. The packet carries no source excerpt for it, so its methods, parameters and decoding are not described here."
+    },
+    {
       "cited_hash": "63bb2038ab908f95807ceb9a94f8abab2324e2831614c36db739f958e975943c",
       "evidence": [
         {
@@ -1765,6 +1792,29 @@
       "purpose": "`docs/gateway-setup.md` lists file-browser RPCs among the Harness-only surfaces Portal is built on. This namespace lets the person running Portal browse and read files on the gateway host from the app, and it also supplies `CodeGraphSource`, so the code graph can be anchored to real files. Without it the files browser is empty and the code graph loses its file backing.",
       "source_revision": "570a8cf12cc1b6c4a976005ef9d30e1cd85bfb59",
       "summary": "The `files` JSON-RPC namespace is two gateway methods dispatched by `GatewayClient` via `GatewayClient.call(_ method:params:)` and implemented in the `GatewayClient+Files` extension. It is invoked by `FilesBrowserViewModel` and by `CodeGraphSource`, with replies correlated through `pendingRequests` and served by the Harness gateway."
+    },
+    {
+      "cited_hash": "cc7da8b4f32e7eaf2d62aa04f08569dabbbb775f5e0abc0c23de988541a5f181",
+      "evidence": [
+        {
+          "line": 1,
+          "path": "Sources/Portal/Services/GatewayClient+Forum.swift",
+          "text": "import Foundation"
+        }
+      ],
+      "fields": {},
+      "key": "endpoint:jsonrpc:forum",
+      "kind": "endpoint",
+      "model": "us.anthropic.claude-fable-5-2",
+      "open_questions": [
+        "Are any `forum` methods idempotent, and do any deliver gateway events on the stream rather than a single response?",
+        "No excerpts were supplied: what are the 9 `forum` method names and their request and response shapes?",
+        "The evidence line is a placeholder for the file's start; no excerpt range was available to anchor it.",
+        "What product feature does the forum serve, and which views or stores call `GatewayClient+Forum`?"
+      ],
+      "purpose": "Inferred from the map alone, since no doc paragraph names `forum` and no code excerpt was supplied: it gives the person running Portal access to the gateway's forum feature through the same shared WebSocket that carries the rest of the JSON-RPC traffic. Without it, the `GatewayClient+Forum` calls would have nothing on the gateway to answer them. What the forum holds and who posts to it is not settled by the packet.",
+      "source_revision": "f24cfb8bd8b896894e00d0c6f720ad97e652a687",
+      "summary": "`forum` is a JSON-RPC namespace of 9 methods on the gateway's WebSocket. The map records `GatewayClient` as dispatching it, `GatewayClient+Forum` as implementing the client side, and `pendingRequests` as correlating its requests with responses. No source excerpt was supplied, so the individual methods and their payloads are not described here."
     },
     {
       "cited_hash": "f738e04dd81be43c190e4d744b908f2ea551f1d521d921eb9bfd97d7e54913be",
@@ -6652,6 +6702,64 @@
       "purpose": "Per `artifact-intents.md`, a living artifact is a named, persistent object the agent maintains across turns and sessions, and one the user can act on. `ArtifactStore` keeps that object on the device for the person running Portal, so revisions accumulate, their triage reaches agents, and live query results redraw only the affected slot. Without it an artifact would be a rendered message, not a control surface.",
       "source_revision": "780205cc1794d9577de88fb9b6b9aebc8a3c11e9",
       "summary": "`ArtifactStore` is a shared `ObservableObject` holding each `LivingArtifact` by id. `upsert` merges fence bodies, `applyAction` applies declared per-entry actions, and `runQuery` runs coalesced page queries through an `ArtifactGateway`. It loads from and persists to `portal/artifacts.json`, and reads query and intent states through `ArtifactQueryStateStore`."
+    },
+    {
+      "cited_hash": "18d346907e36ae1e7a8ce45f619f960d0d7b4b6f58d7c38518bba5a26fe45598",
+      "evidence": [
+        {
+          "line": 11,
+          "path": "Sources/Portal/Services/ForumStore.swift",
+          "text": "internal final class ForumStore: ObservableObject {"
+        },
+        {
+          "line": 19,
+          "path": "Sources/Portal/Services/ForumStore.swift",
+          "text": "@Published internal private(set) var lastSeenByChannel: [String: Int] = [:]"
+        },
+        {
+          "line": 35,
+          "path": "Sources/Portal/Services/ForumStore.swift",
+          "text": "lastSeenByChannel = (defaults.dictionary(forKey: Self.lastSeenKey) as? [String: Int]) ?? [:]"
+        },
+        {
+          "line": 52,
+          "path": "Sources/Portal/Services/ForumStore.swift",
+          "text": "eventCancellable = client?.eventStream"
+        },
+        {
+          "line": 55,
+          "path": "Sources/Portal/Services/ForumStore.swift",
+          "text": "if case .forumChanged(let change) = event { self?.apply(change) }"
+        }
+      ],
+      "fields": {
+        "reacts_to": [
+          "`.forumChanged` events on the client's `eventStream`",
+          "`setClient` swapping the `ForumGateway` client",
+          "`visibleChannelID` being set"
+        ],
+        "state": [
+          "`channels`: non-archived channels sorted by name",
+          "`failure`: why the last action did not land",
+          "`hasOlderByChannel`: whether older messages remain per channel",
+          "`identity`: nil until the gateway answers, nil on a gateway with no forum",
+          "`lastSeenByChannel`: last shown `seq` per channel, kept in `UserDefaults`",
+          "`members`: the forum's people",
+          "`messagesByChannel`: loaded messages per channel id",
+          "`visibleChannelID`: the channel on screen, marked read on set"
+        ]
+      },
+      "key": "subscriber:ForumStore",
+      "kind": "surface",
+      "model": "us.anthropic.claude-fable-5-2",
+      "open_questions": [
+        "Messages for a channel never opened are dropped by `apply`; whether that is intended beyond updating `lastSeq` is not stated.",
+        "Which views observe `ForumStore` and who calls `setClient` is not shown in the excerpts.",
+        "`setClient` does not reset `failure` or `visibleChannelID`; the excerpts do not say whether that is deliberate."
+      ],
+      "purpose": "Inferred from the code, as the docs do not name `ForumStore`: it gives the person running Portal a live view of the gateway's forum, so channels and messages update as the gateway pushes changes, unread markers survive relaunches on this device, and failed actions are reported through `failure`. Without it the forum views would have no shared state, no unread tracking, and no way to reflect changes pushed by the gateway or to tell a forum-only connection apart via `isForumOnly`.",
+      "source_revision": "f24cfb8bd8b896894e00d0c6f720ad97e652a687",
+      "summary": "`ForumStore` is an `ObservableObject` that holds the forum's identity, channels, members and per-channel messages for the connected gateway. `setClient` clears that state, subscribes to the client's `eventStream` and applies each `.forumChanged` change; other methods load, page, post, create or archive channels, invite and revoke. It records the last seen `seq` per channel in `UserDefaults`."
     },
     {
       "cited_hash": "4e27d2acff3ea4dde8e1c645218845396d35013cbd3891f0bd0ef8331e6fd804",

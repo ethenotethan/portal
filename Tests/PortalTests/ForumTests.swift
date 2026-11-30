@@ -1,0 +1,463 @@
+import Combine
+import Foundation
+import Testing
+@testable import Portal
+
+// The forum client: what the wire shapes parse into, and what the store shows
+// after each action and each change the gateway pushes.
+
+private func message(
+    _ id: String, seq: Int, channel: String = "c-general", thread: String? = nil,
+    author: String = "Ada", agent: Bool = false, body: String = "hello",
+    status: ForumMessage.Status = .posted, session: String? = nil
+) -> ForumMessage {
+    ForumMessage(
+        id: id, seq: seq, channelID: channel, threadID: thread, authorID: agent ? "portal" : "u-1",
+        authorName: agent ? "Portal" : author, isAgent: agent, body: body, status: status,
+        sessionID: session, createdAt: Date(timeIntervalSince1970: 0))
+}
+
+private func channel(_ id: String, _ name: String, lastSeq: Int = 0) -> ForumChannel {
+    ForumChannel(
+        id: id, name: name, topic: "", context: "", agentProfile: "forum", lastSeq: lastSeq, isArchived: false)
+}
+
+private struct Refused: LocalizedError {
+    internal var errorDescription: String? { "only the owner or an admin can do that" }
+}
+
+@MainActor
+private final class FakeForumGateway: ForumGateway {
+    internal let eventStream = PassthroughSubject<(GatewayEvent, String?), Never>()
+    internal var identity: ForumIdentity? = ForumIdentity(
+        me: ForumPerson(id: "owner", name: "Grace", role: .owner), agentMention: "@portal")
+    internal var channels = [channel("c-general", "general", lastSeq: 2), channel("c-dev", "dev")]
+    internal var members = [ForumPerson(id: "owner", name: "Grace", role: .owner)]
+    internal var pages: [String: [ForumMessage]] = [
+        "c-general": [message("m-1", seq: 1), message("m-2", seq: 2)],
+    ]
+    internal var pageSize = 50
+    internal var failure: Error?
+    internal private(set) var posted: [(channelID: String, body: String, threadID: String?)] = []
+    private var nextSeq = 100
+
+    internal func forumWhoami() async throws -> ForumIdentity? {
+        if let failure { throw failure }
+        return identity
+    }
+
+    internal func forumMembers() async throws -> [ForumPerson] { members }
+
+    internal func forumInvite(name: String, role: ForumPerson.Role) async throws -> ForumInvitation {
+        if let failure { throw failure }
+        let member = ForumPerson(id: "u-\(members.count)", name: name, role: role)
+        members.append(member)
+        return ForumInvitation(member: member, token: "hfm_token-for-\(name)")
+    }
+
+    internal func forumRevoke(memberID: String) async throws {
+        if let failure { throw failure }
+        members.removeAll { $0.id == memberID }
+    }
+
+    internal func forumChannels() async throws -> [ForumChannel] { channels }
+
+    internal func forumCreateChannel(name: String, topic: String) async throws -> ForumChannel {
+        if let failure { throw failure }
+        let created = ForumChannel(
+            id: "c-\(name)", name: name, topic: topic, context: "", agentProfile: "forum", lastSeq: 0,
+            isArchived: false)
+        channels.append(created)
+        return created
+    }
+
+    internal func forumUpdateChannel(id: String, context: String?, agentProfile: String?) async throws -> ForumChannel {
+        if let failure { throw failure }
+        guard let index = channels.firstIndex(where: { $0.id == id }) else { throw Refused() }
+        let old = channels[index]
+        channels[index] = ForumChannel(
+            id: old.id, name: old.name, topic: old.topic, context: context ?? old.context,
+            agentProfile: agentProfile ?? old.agentProfile, lastSeq: old.lastSeq, isArchived: false)
+        return channels[index]
+    }
+
+    internal var readyProfiles: Set<String> = []
+    internal private(set) var setUps: [(profile: String, folders: [ForumSharedFolder])] = []
+
+    internal func forumAgentStatus(profile: String) async throws -> ForumAgentStatus {
+        ForumAgentStatus(profile: profile, problem: readyProfiles.contains(profile) ? nil : "not set up yet")
+    }
+
+    internal func forumAgentSetup(profile: String, folders: [ForumSharedFolder]) async throws -> ForumAgentSetup {
+        if let failure { throw failure }
+        setUps.append((profile, folders))
+        let created = readyProfiles.insert(profile).inserted
+        return ForumAgentSetup(
+            status: ForumAgentStatus(profile: profile, problem: nil), created: created,
+            folders: folders.map { "\($0.path):/workspace/x" + ($0.writable ? "" : ":ro") },
+            keys: ["MODEL_KEY"], removed: ["mcp_servers"], dockerAvailable: true)
+    }
+
+    internal func forumRename(name: String) async throws -> ForumPerson {
+        if let failure { throw failure }
+        guard let me = identity?.me else { throw Refused() }
+        let renamed = ForumPerson(id: me.id, name: name, role: me.role)
+        members = members.map { $0.id == me.id ? renamed : $0 }
+        return renamed
+    }
+
+    internal func forumArchiveChannel(id: String) async throws {
+        if let failure { throw failure }
+        channels.removeAll { $0.id == id }
+    }
+
+    internal func forumMessages(channelID: String, beforeSeq: Int?) async throws -> ForumPage {
+        if let failure { throw failure }
+        let older = (pages[channelID] ?? []).filter { $0.seq < (beforeSeq ?? Int.max) }
+        return ForumPage(messages: Array(older.suffix(pageSize)), hasMore: older.count > pageSize)
+    }
+
+    internal func forumPost(channelID: String, body: String, threadID: String?) async throws -> [ForumMessage] {
+        if let failure { throw failure }
+        posted.append((channelID, body, threadID))
+        nextSeq += 1
+        let sent = message("m-\(nextSeq)", seq: nextSeq, channel: channelID, thread: threadID, author: "Grace", body: body)
+        guard body.contains("@portal") else { return [sent] }
+        nextSeq += 1
+        return [sent, message("m-\(nextSeq)", seq: nextSeq, channel: channelID, thread: threadID ?? sent.id,
+                              agent: true, body: "", status: .working)]
+    }
+}
+
+@MainActor
+private func makeStore(_ gateway: FakeForumGateway) async -> ForumStore {
+    let name = "forum-tests-\(UUID().uuidString)"
+    let store = ForumStore(defaults: UserDefaults(suiteName: name) ?? .standard)
+    store.setClient(gateway)
+    await store.load()
+    return store
+}
+
+@Suite("Forum wire shapes")
+internal struct ForumWireTests {
+    @Test("a message parses with its author, thread and agent status")
+    internal func parsesMessage() {
+        let parsed = ForumMessage.from([
+            "id": AnyCodable("m-9"), "seq": AnyCodable(9), "channel_id": AnyCodable("c-1"),
+            "thread_id": AnyCodable("m-3"), "body": AnyCodable(""), "status": AnyCodable("working"),
+            "session_id": AnyCodable("20261130_1"), "created_at": AnyCodable("2026-11-30T09:14:03+00:00"),
+            "author": .dictionary([
+                "id": AnyCodable("portal"), "name": AnyCodable("Portal"), "kind": AnyCodable("agent"),
+            ]),
+        ])
+        #expect(parsed?.threadID == "m-3")
+        #expect(parsed?.isAgent == true)
+        #expect(parsed?.status == .working)
+        #expect(parsed?.sessionID == "20261130_1")
+
+        let plain = ForumMessage.from([
+            "id": AnyCodable("m-1"), "seq": AnyCodable(1), "channel_id": AnyCodable("c-1"),
+            "body": AnyCodable("hi"),
+            "author": .dictionary(["id": AnyCodable("u-1"), "name": AnyCodable("Ada"), "kind": AnyCodable("user")]),
+        ])
+        #expect(plain?.threadID == nil && plain?.status == .posted && plain?.isAgent == false)
+        #expect(ForumMessage.from(["body": AnyCodable("no id")]) == nil)
+    }
+
+    @Test("a role decides what a person can manage and whether the app is forum-only")
+    internal func roles() {
+        let member = ForumPerson.from(["id": AnyCodable("u-1"), "name": AnyCodable("Ada"), "role": AnyCodable("member")])
+        let admin = ForumPerson.from(["id": AnyCodable("u-2"), "name": AnyCodable("Bo"), "role": AnyCodable("admin")])
+        let owner = ForumPerson.from(["id": AnyCodable("owner"), "name": AnyCodable("Grace"), "role": AnyCodable("owner")])
+        #expect(member?.isForumOnly == true && member?.isManager == false)
+        #expect(admin?.isForumOnly == false && admin?.isManager == true)
+        #expect(owner?.isForumOnly == false && owner?.isManager == true)
+        // An unrecognised role gets the least: the forum only.
+        let odd = ForumPerson.from(["id": AnyCodable("u-3"), "role": AnyCodable("superuser")])
+        #expect(odd?.role == .member)
+    }
+
+    @Test("the four forum events parse into one change each")
+    internal func parsesEvents() {
+        let body: AnyCodable = .dictionary([
+            "channel_id": AnyCodable("c-1"),
+            "message": .dictionary([
+                "id": AnyCodable("m-1"), "seq": AnyCodable(1), "channel_id": AnyCodable("c-1"),
+                "body": AnyCodable("hi"),
+                "author": .dictionary(["id": AnyCodable("u-1"), "name": AnyCodable("Ada"), "kind": AnyCodable("user")]),
+            ]),
+        ])
+        for type in ["forum.message.posted", "forum.message.updated"] {
+            guard case .forumChanged(.message(let parsed)) = GatewayEvent.from(type: type, payload: body) else {
+                Issue.record("\(type) did not parse as a message change")
+                continue
+            }
+            #expect(parsed.id == "m-1")
+        }
+        if case .forumChanged(.channels) = GatewayEvent.from(type: "forum.channel.changed", payload: nil) {} else {
+            Issue.record("forum.channel.changed did not parse as a channel change")
+        }
+        if case .forumChanged(.members) = GatewayEvent.from(type: "forum.member.changed", payload: nil) {} else {
+            Issue.record("forum.member.changed did not parse as a member change")
+        }
+        // A message event with no message is not a change anyone can apply.
+        if case .forumChanged = GatewayEvent.from(type: "forum.message.posted", payload: nil) {
+            Issue.record("an empty message event parsed as a change")
+        }
+    }
+
+    @Test("a channel carries the context its agent sessions start with")
+    internal func parsesChannelContext() {
+        let parsed = ForumChannel.from([
+            "id": AnyCodable("c-1"), "name": AnyCodable("ops"), "context": AnyCodable("Deploys run from ~/infra."),
+            "last_seq": AnyCodable(7),
+        ])
+        #expect(parsed?.context == "Deploys run from ~/infra.")
+        #expect(parsed?.with(lastSeq: 9).context == "Deploys run from ~/infra.")
+        #expect(ForumChannel.from(["id": AnyCodable("c-2"), "name": AnyCodable("old")])?.context.isEmpty == true)
+    }
+
+    @Test("an invitation's sign-in link round-trips through the deep link")
+    internal func signInLink() {
+        let invitation = ForumInvitation(
+            member: ForumPerson(id: "u-1", name: "Ada Lovelace", role: .member), token: "hfm_abc-DEF_123")
+        let link = invitation.signInLink(gateway: "wss://harness.example.com/v1/ws")
+        #expect(link?.scheme == "hermesnative")
+        #expect(link.flatMap(PortalDeepLink.init(url:)) == .forumJoin(
+            gateway: "wss://harness.example.com/v1/ws", token: "hfm_abc-DEF_123", name: "Ada Lovelace"))
+
+        let request = ForumJoinRequest(gateway: "wss://harness.example.com/v1/ws", token: "hfm_x", name: "Ada")
+        #expect(request.host == "harness.example.com")
+        #expect(request.gatewayName == "Forum · harness.example.com (Ada)")
+    }
+
+    @Test("a sign-in link is refused unless it names a socket and a member's token")
+    internal func refusesBadSignInLinks() {
+        func parse(_ query: String) -> PortalDeepLink? {
+            URL(string: "hermesnative://forum-join?\(query)").flatMap(PortalDeepLink.init(url:))
+        }
+        #expect(parse("gateway=ws://10.0.0.5:8642/v1/ws&token=hfm_ok") != nil)
+        // An owner's key, or anything else that is not a member token.
+        #expect(parse("gateway=wss://h.example/v1/ws&token=owner-key-0123456789") == nil)
+        #expect(parse("gateway=wss://h.example/v1/ws") == nil)
+        // Not a socket address.
+        #expect(parse("gateway=https://h.example/v1/ws&token=hfm_ok") == nil)
+        #expect(parse("gateway=file:///etc/passwd&token=hfm_ok") == nil)
+        #expect(parse("gateway=wss:///v1/ws&token=hfm_ok") == nil)
+        #expect(parse("token=hfm_ok") == nil)
+        #expect(parse("gateway=wss://h.example/v1/ws&token=hfm_" + String(repeating: "a", count: 300)) == nil)
+    }
+
+    @Test("the forum capability gates the surface")
+    internal func capability() {
+        func capabilities(_ names: Set<String>) -> GatewayCapabilities {
+            GatewayCapabilities(
+                gatewayVersion: nil, agentVersion: nil, capabilityNames: names,
+                hasImageInput: false, hasACPImagePrompts: false,
+                source: .gateway(method: "gateway.capabilities"))
+        }
+        #expect(capabilities(["forum", "forum.message"]).supportsForum)
+        #expect(!capabilities(["artifact.comment", "platform.forums"]).supportsForum)
+    }
+}
+
+@Suite("Forum store")
+@MainActor
+internal struct ForumStoreTests {
+    @Test("loading shows who I am, the channels by name and the people")
+    internal func loads() async {
+        let store = await makeStore(FakeForumGateway())
+        #expect(store.me?.name == "Grace")
+        #expect(store.channels.map(\.name) == ["dev", "general"])
+        #expect(store.members.count == 1)
+        #expect(!store.isForumOnly)
+    }
+
+    @Test("a gateway without a forum leaves the store empty and says nothing")
+    internal func noForum() async {
+        let gateway = FakeForumGateway()
+        gateway.identity = nil
+        let store = await makeStore(gateway)
+        #expect(store.identity == nil && store.channels.isEmpty && store.failure == nil)
+    }
+
+    @Test("a member's connection makes the app forum-only")
+    internal func memberIsForumOnly() async {
+        let gateway = FakeForumGateway()
+        gateway.identity = ForumIdentity(me: ForumPerson(id: "u-1", name: "Ada", role: .member), agentMention: "@portal")
+        #expect(await makeStore(gateway).isForumOnly)
+    }
+
+    @Test("opening a channel shows its messages as threads")
+    internal func opensChannel() async {
+        let gateway = FakeForumGateway()
+        gateway.pages["c-general"] = [
+            message("m-1", seq: 1), message("m-2", seq: 2, thread: "m-1"), message("m-3", seq: 3),
+        ]
+        let store = await makeStore(gateway)
+        await store.open("c-general")
+        #expect(store.topLevel(in: "c-general").map(\.id) == ["m-1", "m-3"])
+        #expect(store.replies(to: "m-1", in: "c-general").map(\.id) == ["m-2"])
+    }
+
+    @Test("older messages load in front of what is shown")
+    internal func loadsOlder() async {
+        let gateway = FakeForumGateway()
+        gateway.pageSize = 2
+        gateway.pages["c-general"] = (1...5).map { message("m-\($0)", seq: $0) }
+        let store = await makeStore(gateway)
+        await store.open("c-general")
+        #expect(store.messagesByChannel["c-general"]?.map(\.seq) == [4, 5])
+        #expect(store.hasOlderByChannel["c-general"] == true)
+        await store.loadOlder("c-general")
+        await store.loadOlder("c-general")
+        #expect(store.messagesByChannel["c-general"]?.map(\.seq) == [1, 2, 3, 4, 5])
+        #expect(store.hasOlderByChannel["c-general"] == false)
+    }
+
+    @Test("posting shows the message, and the agent's placeholder when it was mentioned")
+    internal func posts() async {
+        let gateway = FakeForumGateway()
+        let store = await makeStore(gateway)
+        await store.open("c-general")
+
+        #expect(await store.post(channelID: "c-general", body: "  @portal what broke?  ", threadID: nil))
+        #expect(gateway.posted.last?.body == "@portal what broke?")
+        let shown = store.messagesByChannel["c-general"] ?? []
+        #expect(shown.suffix(2).map(\.status) == [.posted, .working])
+        #expect(shown.last?.threadID == shown.dropLast().last?.id)
+
+        #expect(!(await store.post(channelID: "c-general", body: "   ", threadID: nil)))
+        #expect(gateway.posted.count == 1)
+    }
+
+    @Test("a post that fails says why and is not shown")
+    internal func postFails() async {
+        let gateway = FakeForumGateway()
+        let store = await makeStore(gateway)
+        await store.open("c-general")
+        gateway.failure = Refused()
+        #expect(!(await store.post(channelID: "c-general", body: "hello", threadID: nil)))
+        #expect(store.failure?.contains("only the owner or an admin") == true)
+        #expect(store.messagesByChannel["c-general"]?.count == 2)
+    }
+
+    @Test("the agent's reply replaces its placeholder when it arrives")
+    internal func replySettles() async {
+        let store = await makeStore(FakeForumGateway())
+        await store.open("c-general")
+        store.apply(.message(message("m-9", seq: 9, thread: "m-1", agent: true, body: "", status: .working)))
+        store.apply(.message(message("m-9", seq: 9, thread: "m-1", agent: true, body: "Deploy 41.", session: "s-1")))
+        let replies = store.replies(to: "m-1", in: "c-general")
+        #expect(replies.count == 1 && replies.first?.body == "Deploy 41." && replies.first?.status == .posted)
+    }
+
+    @Test("a message in a channel that is not on screen marks it unread until it is opened")
+    internal func unread() async {
+        let store = await makeStore(FakeForumGateway())
+        // History that predates this device is not news.
+        #expect(!store.hasUnread)
+
+        store.apply(.message(message("m-7", seq: 7, channel: "c-dev")))
+        #expect(store.channels.first { $0.id == "c-dev" }.map(store.isUnread) == true)
+        #expect(store.hasUnread)
+        // Not fetched yet, so nothing to append to.
+        #expect(store.messagesByChannel["c-dev"] == nil)
+
+        store.visibleChannelID = "c-dev"
+        #expect(!store.hasUnread)
+        store.apply(.message(message("m-8", seq: 8, channel: "c-dev")))
+        #expect(!store.hasUnread, "a message arriving in the channel on screen is read on arrival")
+    }
+
+    @Test("an invitation carries the token once and the person joins the list")
+    internal func invites() async {
+        let gateway = FakeForumGateway()
+        let store = await makeStore(gateway)
+        let invitation = await store.invite(name: "Ada", role: .member)
+        #expect(invitation?.token == "hfm_token-for-Ada")
+        #expect(store.members.map(\.name) == ["Grace", "Ada"])
+
+        if let id = invitation?.member.id { await store.revoke(id) }
+        #expect(store.members.map(\.name) == ["Grace"])
+
+        gateway.failure = Refused()
+        #expect(await store.invite(name: "Eve", role: .admin) == nil)
+        #expect(store.failure?.contains("invite Eve") == true)
+    }
+
+    @Test("saving a channel's context shows it, and a refusal keeps the old one")
+    internal func updatesContext() async {
+        let gateway = FakeForumGateway()
+        let store = await makeStore(gateway)
+        store.apply(.message(message("m-7", seq: 7, channel: "c-dev")))
+
+        #expect(await store.updateContext("c-dev", context: "Staging first."))
+        let dev = store.channels.first { $0.id == "c-dev" }
+        #expect(dev?.context == "Staging first.")
+        #expect(store.channels.map(\.name) == ["dev", "general"])
+
+        gateway.failure = Refused()
+        #expect(!(await store.updateContext("c-dev", context: "Changed.")))
+        #expect(store.channels.first { $0.id == "c-dev" }?.context == "Staging first.")
+        #expect(store.failure?.contains("context") == true)
+    }
+
+    @Test("setting up an agent and binding a channel to it")
+    internal func agentScope() async {
+        let gateway = FakeForumGateway()
+        let store = await makeStore(gateway)
+        #expect(store.channels.allSatisfy { $0.agentProfile == "forum" })
+        #expect(await store.agentStatus(profile: "ops")?.isReady == false)
+
+        let folders = ForumSharedFolder.parse("/srv/infra rw\n\n  /srv/docs  \n")
+        #expect(folders == [
+            ForumSharedFolder(path: "/srv/infra", writable: true), ForumSharedFolder(path: "/srv/docs", writable: false),
+        ])
+        let setup = await store.setUpAgent(profile: "ops", folders: folders)
+        #expect(setup?.created == true && setup?.status.isReady == true && setup?.keys == ["MODEL_KEY"])
+        #expect(gateway.setUps.last?.folders == folders)
+
+        #expect(await store.bindAgent("c-dev", profile: "ops"))
+        let dev = store.channels.first { $0.id == "c-dev" }
+        #expect(dev?.agentProfile == "ops" && dev?.context.isEmpty == true, "binding leaves the brief alone")
+
+        gateway.failure = Refused()
+        #expect(!(await store.bindAgent("c-dev", profile: "forum")))
+        #expect(store.channels.first { $0.id == "c-dev" }?.agentProfile == "ops")
+    }
+
+    @Test("an agent's status and setup result parse, with a missing problem meaning ready")
+    internal func parsesAgent() {
+        #expect(ForumAgentStatus.from(["profile": AnyCodable("forum"), "ready": AnyCodable(true)]).isReady)
+        let blocked = ForumAgentStatus.from(["profile": AnyCodable("forum"), "problem": AnyCodable("not sandboxed")])
+        #expect(!blocked.isReady && blocked.problem == "not sandboxed")
+        let setup = ForumAgentSetup.from([
+            "profile": AnyCodable("forum"), "created": AnyCodable(true),
+            "folders": .array([AnyCodable("/srv/docs:/workspace/docs:ro")]),
+            "keys": .array([AnyCodable("MODEL_KEY")]), "removed": .array([AnyCodable("mcp_servers")]),
+            "docker_available": AnyCodable(false),
+        ])
+        #expect(setup.created && setup.status.isReady && !setup.dockerAvailable)
+        #expect(setup.folders == ["/srv/docs:/workspace/docs:ro"] && setup.removed == ["mcp_servers"])
+    }
+
+    @Test("renaming myself changes who I am signed in as and my row in the list")
+    internal func renames() async {
+        let store = await makeStore(FakeForumGateway())
+        #expect(await store.renameMe("Grace H."))
+        #expect(store.me?.name == "Grace H." && store.me?.role == .owner)
+        #expect(store.members.map(\.name) == ["Grace H."])
+        #expect(store.identity?.agentMention == "@portal")
+    }
+
+    @Test("creating and archiving a channel updates the list")
+    internal func channels() async {
+        let store = await makeStore(FakeForumGateway())
+        let created = await store.createChannel(name: "alerts", topic: "pages")
+        #expect(created?.name == "alerts")
+        #expect(store.channels.map(\.name) == ["alerts", "dev", "general"])
+        await store.archiveChannel("c-dev")
+        #expect(store.channels.map(\.name) == ["alerts", "general"])
+    }
+}

@@ -3980,7 +3980,7 @@ client.eventStream
 
         switch event {
         case .artifactChanged, .artifactQueryChanged, .artifactCommentChanged, .learningChanged,
-             .architectureChanged, .serviceLog, .unknown:
+             .architectureChanged, .serviceLog, .forumChanged, .unknown:
             // Store-level concerns; ArtifactStore/LearningStore subscribe
             // directly. .unknown never reaches consumers (GatewayClient
             // drops it).
@@ -4493,7 +4493,7 @@ client.eventStream
         switch event {
         case .gatewayReady, .activityCreated, .activityUpdated, .reviewSummary, .artifactChanged,
              .artifactQueryChanged, .artifactCommentChanged, .learningChanged, .architectureChanged,
-             .serviceLog, .sessionTitle, .unknown:
+             .serviceLog, .forumChanged, .sessionTitle, .unknown:
             break
 
         case .sessionInfo(let info):

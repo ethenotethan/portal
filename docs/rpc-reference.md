@@ -140,6 +140,42 @@ contract in `harness/website/docs/developer-guide/api/artifact-comments.md`.
 | `artifact.comment.resolve` | `artifact_id`, `comment_id`, `resolved`, `resolved_by` | Mark addressed or reopen → `{comment}` |
 | `artifact.comment.delete` | `artifact_id`, `comment_id` | Remove one comment; **4004** (already gone) is treated as success |
 
+### forum.*
+
+Channels the people on one gateway share, where a message that mentions
+`@portal` is answered by an agent session in its thread. The caller is the
+socket's identity: the owner (connected with the API key) or a person the owner
+invited (connected with their own token in the same field). A `member` token
+reaches `forum.*` only, and Portal then shows the forum and nothing else; an
+`admin` token reaches everything. Server-side gateway contract in
+`harness/website/docs/developer-guide/api/forum.md`.
+
+| Method | Params | Purpose |
+|--------|--------|---------|
+| `forum.whoami` | — | `{me: {id, name, role}, agent: {id, name, mention}}`. **-32601** on gateways without a forum (no Forum surface shown) |
+| `forum.member.list` | — | The owner and every member who can still connect |
+| `forum.member.invite` | `name`, `role` | Add a person → `{member, token}`. The token is shown once. Owner or admin |
+| `forum.member.revoke` | `member_id` | Stop a member's token working. Owner or admin |
+| `forum.channel.list` | — | Channels by name, each with `last_seq` |
+| `forum.channel.create` | `name`, `topic` | Open a channel → `{channel}` |
+| `forum.channel.update` | `channel_id`, `context?`, `agent_profile?` | Change the brief every agent session in the channel starts with, or (owner or admin) the profile its agent runs as → `{channel}` |
+| `forum.channel.archive` | `channel_id` | Hide a channel and close it to new messages. Owner or admin |
+| `forum.member.rename` | `name` | Change the caller's own display name → `{member}` |
+| `forum.agent.status` | `profile` | Whether that profile may answer in the forum → `{profile, ready, problem?}` |
+| `forum.agent.setup` | `profile`, `folders: [{path, write}]` | Make a profile a forum agent: a clone of the owner's, sandboxed to those folders → `{created, folders, keys, removed, docker_available, problem?}`. Owner or admin |
+| `forum.message.list` | `channel_id`, `before_seq?` | A page of messages, oldest first → `{messages, has_more}` |
+| `forum.message.post` | `channel_id`, `body`, `thread_id?` | Post as the caller → `{message, reply?}`; `reply` is the agent's placeholder when it was mentioned |
+
+Events `forum.message.posted`, `forum.message.updated` (the agent's reply was
+written or failed), `forum.channel.changed` and `forum.member.changed` are
+pushed to every connected client and applied by `ForumStore`.
+
+The agent that answers in a channel is never the gateway owner's own: it is
+the channel's `agent_profile`, a separate profile with its own memory and
+artifacts whose sandbox mounts only the folders the owner chose. An invitation
+is handed over as a sign-in link, `hermesnative://forum-join?gateway=…&token=…&name=…`,
+which Portal acts on only after the reader confirms the gateway it names.
+
 ### cron.*
 
 | Method | Params | Description |

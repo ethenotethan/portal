@@ -56,6 +56,12 @@ struct GatewayCapabilities: Equatable, Sendable {
         })
     }
 
+    /// Whether the gateway has a forum (forum.*): channels the people on it
+    /// share. Gates the Forum surface.
+    internal var supportsForum: Bool {
+        capabilityNames.contains(where: { $0 == "forum" || $0.hasPrefix("forum.") })
+    }
+
     /// One-line rendering of the negotiated set for diagnostics.
     ///
     /// The capability list gates whole features (artifact intents among them)
