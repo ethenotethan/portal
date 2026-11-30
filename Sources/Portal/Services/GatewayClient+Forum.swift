@@ -107,6 +107,12 @@ extension GatewayClient: ForumGateway {
         return [result["message"], result["reply"]].compactMap { ForumMessage.from($0?.dictionaryValue) }
     }
 
+    internal func forumThreadSession(messageID: String) async throws -> [ForumSessionRow] {
+        let result = try forumResult(
+            await callWithRetry("forum.thread.session", params: ["message_id": AnyCodable(messageID)]))
+        return ForumSessionRow.rows(from: result["messages"]?.arrayValue ?? [])
+    }
+
     private func forumResult(_ response: JSONRPCResponse) throws -> [String: AnyCodable] {
         if let error = response.error {
             throw GatewayError.rpcError(JSONRPCError(code: error.code, message: error.message))

@@ -8,9 +8,6 @@ import SwiftUI
 internal struct ForumView: View {
     /// Shown as a close control when the forum is one surface among others.
     internal var onClose: (() -> Void)?
-    /// Opens the session behind an agent reply. Nil where there are no sessions
-    /// to open, as for a member whose connection reaches only the forum.
-    internal var onOpenSession: ((String) -> Void)?
     /// The gateway this client is connected to, as the user wrote it. Goes
     /// into the sign-in link an invitation produces.
     internal var gatewayAddress: String = ""
@@ -46,7 +43,7 @@ internal struct ForumView: View {
                         .frame(width: 220)
                     Divider().overlay(Theme.border)
                     if let channel = selectedChannel {
-                        ForumChannelView(channel: channel, onOpenSession: onOpenSession)
+                        ForumChannelView(channel: channel)
                             .id(channel.id)
                     } else {
                         Spacer()
@@ -208,7 +205,7 @@ internal struct ForumView: View {
             }
             .navigationDestination(for: String.self) { channelID in
                 if let channel = store.channels.first(where: { $0.id == channelID }) {
-                    ForumChannelView(channel: channel, onOpenSession: onOpenSession)
+                    ForumChannelView(channel: channel)
                         .navigationTitle("#\(channel.name)")
                 }
             }
@@ -257,10 +254,11 @@ internal struct ForumView: View {
 
 private struct ForumChannelView: View {
     let channel: ForumChannel
-    let onOpenSession: ((String) -> Void)?
 
     @EnvironmentObject private var store: ForumStore
     @State private var draft = ""
+    /// The agent reply whose session is being read.
+    @State private var sessionOf: ForumMessage?
     /// The top-level message the composer answers; nil posts to the channel.
     @State private var replyTarget: ForumMessage?
     @State private var isSending = false
@@ -357,6 +355,9 @@ private struct ForumChannelView: View {
         .sheet(isPresented: $showsAgent) {
             ForumAgentSheet(channel: live).environmentObject(store)
         }
+        .sheet(item: $sessionOf) { reply in
+            ForumSessionSheet(reply: reply).environmentObject(store)
+        }
     }
 
     private static let bottomID = "forum-bottom"
@@ -364,11 +365,11 @@ private struct ForumChannelView: View {
     private func thread(_ root: ForumMessage) -> some View {
         let replies = store.replies(to: root.id, in: channel.id)
         return VStack(alignment: .leading, spacing: 8) {
-            ForumMessageRow(message: root, onOpenSession: onOpenSession)
+            ForumMessageRow(message: root) { sessionOf = $0 }
             if !replies.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(replies) { reply in
-                        ForumMessageRow(message: reply, onOpenSession: onOpenSession)
+                        ForumMessageRow(message: reply) { sessionOf = $0 }
                     }
                 }
                 .padding(.leading, 14)
@@ -454,7 +455,8 @@ private struct ForumChannelView: View {
 
 private struct ForumMessageRow: View {
     let message: ForumMessage
-    let onOpenSession: ((String) -> Void)?
+    /// Shows what the agent did to write this reply.
+    let onViewSession: (ForumMessage) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -470,8 +472,9 @@ private struct ForumMessageRow: View {
                 Text(message.createdAt.formatted(date: .omitted, time: .shortened))
                     .font(.caption2)
                     .foregroundStyle(Theme.tertiary)
-                if message.isAgent, let sessionID = message.sessionID, let onOpenSession {
-                    Button("Open session") { onOpenSession(sessionID) }
+                if message.isAgent, message.sessionID != nil {
+                    Button("View session") { onViewSession(message) }
+                        .accessibilityIdentifier("forumViewSession")
                         .buttonStyle(.plain)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Theme.accent)

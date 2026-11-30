@@ -10,6 +10,81 @@ import UIKit
 // channel, and the people. Each is presented by `ForumView` or its channel
 // view, which hands on the `ForumStore`.
 
+// MARK: - Agent session
+
+/// What the agent did to write one reply: the turns of the session behind the
+/// thread, read-only. The session is the channel agent's and lives in that
+/// agent's profile, so it is fetched through the forum rather than opened in
+/// the chat, which only knows this client's own sessions.
+internal struct ForumSessionSheet: View {
+    internal let reply: ForumMessage
+
+    @EnvironmentObject private var store: ForumStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [ForumSessionRow]?
+    @State private var isLoading = true
+
+    internal var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("What Portal did").font(.headline)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            if isLoading {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let rows, !rows.isEmpty {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(rows) { row in
+                            rowView(row)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Text(store.failure ?? "This session has nothing to show.")
+                    .font(.callout)
+                    .foregroundStyle(Theme.tertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 520, minHeight: 420)
+        .task {
+            rows = await store.threadSession(messageID: reply.id)
+            isLoading = false
+        }
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: ForumSessionRow) -> some View {
+        switch row.kind {
+        case .tool(let name, let preview):
+            Label(preview.isEmpty ? name : "\(name)  \(preview)", systemImage: "wrench.and.screwdriver")
+                .font(.system(size: 11, design: .monospaced))
+                .monospaced()
+                .foregroundStyle(Theme.secondary)
+                .lineLimit(2)
+        case .said(let byAgent, let text):
+            VStack(alignment: .leading, spacing: 3) {
+                Text(byAgent ? "Portal" : "Asked")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(byAgent ? Theme.accent : Theme.tertiary)
+                if byAgent {
+                    MarkdownContentView(text: text).equatable()
+                } else {
+                    Text(text)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Channel context
 
 internal struct ForumContextSheet: View {

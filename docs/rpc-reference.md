@@ -165,6 +165,7 @@ reaches `forum.*` only, and Portal then shows the forum and nothing else; an
 | `forum.agent.setup` | `profile`, `folders: [{path, write}]` | Make a profile a forum agent: a clone of the owner's, sandboxed to those folders → `{created, folders, keys, removed, docker_available, problem?}`. Owner or admin |
 | `forum.message.list` | `channel_id`, `before_seq?` | A page of messages, oldest first → `{messages, has_more}` |
 | `forum.message.post` | `channel_id`, `body`, `thread_id?` | Post as the caller → `{message, reply?}`; `reply` is the agent's placeholder when it was mentioned |
+| `forum.thread.session` | `message_id` | What the agent did to write that reply → `{messages: [{role, text} \| {role: "tool", name, context}]}`. Read-only; the session is the channel agent's, which this client's own session list does not hold |
 
 Events `forum.message.posted`, `forum.message.updated` (the agent's reply was
 written or failed), `forum.channel.changed` and `forum.member.changed` are

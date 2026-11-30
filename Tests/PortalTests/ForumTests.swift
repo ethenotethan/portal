@@ -87,6 +87,13 @@ private final class FakeForumGateway: ForumGateway {
         return channels[index]
     }
 
+    internal var transcript: [ForumSessionRow] = []
+
+    internal func forumThreadSession(messageID: String) async throws -> [ForumSessionRow] {
+        if let failure { throw failure }
+        return transcript
+    }
+
     internal var readyProfiles: Set<String> = []
     internal private(set) var setUps: [(profile: String, folders: [ForumSharedFolder])] = []
 
@@ -255,6 +262,24 @@ internal struct ForumWireTests {
         #expect(parse("gateway=wss:///v1/ws&token=hfm_ok") == nil)
         #expect(parse("token=hfm_ok") == nil)
         #expect(parse("gateway=wss://h.example/v1/ws&token=hfm_" + String(repeating: "a", count: 300)) == nil)
+    }
+
+    @Test("a thread's session parses into what was said and which tools ran")
+    internal func parsesSessionRows() {
+        let rows = ForumSessionRow.rows(from: [
+            .dictionary(["role": AnyCodable("user"), "text": AnyCodable("Grace: @portal what broke?")]),
+            .dictionary(["role": AnyCodable("tool"), "name": AnyCodable("terminal"), "context": AnyCodable("git log -1")]),
+            .dictionary(["role": AnyCodable("assistant"), "text": AnyCodable("Deploy 41.")]),
+            .dictionary(["role": AnyCodable("assistant"), "text": AnyCodable("")]),
+            .dictionary(["role": AnyCodable("system"), "text": AnyCodable("hidden")]),
+            AnyCodable("not a row"),
+        ])
+        #expect(rows.map(\.kind) == [
+            .said(byAgent: false, text: "Grace: @portal what broke?"),
+            .tool(name: "terminal", preview: "git log -1"),
+            .said(byAgent: true, text: "Deploy 41."),
+        ])
+        #expect(rows.map(\.id) == [0, 1, 2])
     }
 
     @Test("the forum capability gates the surface")
@@ -563,6 +588,21 @@ internal struct ForumStoreTests {
         #expect(ForumJoinRequest(gateway: "not a url", token: "t", name: "").host == "not a url")
     }
 
+    @Test("reading a thread's session returns its rows, or says why it could not")
+    internal func readsThreadSession() async {
+        let gateway = FakeForumGateway()
+        gateway.transcript = [ForumSessionRow(id: 0, kind: .said(byAgent: true, text: "Deploy 41."))]
+        let store = await makeStore(gateway)
+        #expect(await store.threadSession(messageID: "m-9") == gateway.transcript)
+
+        gateway.failure = Refused()
+        #expect(await store.threadSession(messageID: "m-9") == nil)
+        #expect(store.failure?.contains("agent's session") == true)
+
+        let unconnected = ForumStore(defaults: UserDefaults(suiteName: "forum-tests-\(UUID().uuidString)") ?? .standard)
+        #expect(await unconnected.threadSession(messageID: "m-9") == nil)
+    }
+
     @Test("creating and archiving a channel updates the list")
     internal func channels() async {
         let store = await makeStore(FakeForumGateway())
@@ -607,6 +647,7 @@ internal struct ForumGatewayCallTests {
         await expectNotConnected("archive") { try await client.forumArchiveChannel(id: "c-1") }
         await expectNotConnected("messages") { _ = try await client.forumMessages(channelID: "c-1", beforeSeq: 9) }
         await expectNotConnected("post") { _ = try await client.forumPost(channelID: "c-1", body: "hi", threadID: "m-1") }
+        await expectNotConnected("thread session") { _ = try await client.forumThreadSession(messageID: "m-1") }
         await expectNotConnected("agent status") { _ = try await client.forumAgentStatus(profile: "forum") }
         await expectNotConnected("agent setup") {
             _ = try await client.forumAgentSetup(
