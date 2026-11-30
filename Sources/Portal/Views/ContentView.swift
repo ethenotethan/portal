@@ -1683,8 +1683,16 @@ spawnTreeStore.subscribe(to: client)
     /// gave back as a saved gateway under the person's name, and switch to it.
     /// The password itself is not kept anywhere.
     private func adoptForumSession(gateway: String, _ session: ForumSignIn.Session) {
-        let host = GatewayURL.normalize(gateway)?.host ?? gateway
-        settings.addGateway(name: "\(host) (\(session.member.name))", url: gateway, apiKey: session.token)
+        let name = ForumSignIn.gatewayName(for: gateway, member: session.member)
+        // Signing in again as the same person on the same gateway replaces the old
+        // token instead of leaving a second entry beside one that no longer works.
+        if var existing = settings.savedGateways.first(where: { $0.name == name && $0.url == gateway }) {
+            existing.apiKey = session.token
+            settings.updateGateway(existing)
+            settings.selectGateway(existing)
+        } else {
+            settings.addGateway(name: name, url: gateway, apiKey: session.token)
+        }
         settings.validate()
     }
 

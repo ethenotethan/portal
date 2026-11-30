@@ -437,6 +437,22 @@ internal struct ForumStoreTests {
         #expect(store.failure?.contains("create the account") == true)
     }
 
+    @Test("the key's holder is asked to make an admin account until one exists")
+    internal func needsAdminAccount() async {
+        let gateway = FakeForumGateway()
+        let store = await makeStore(gateway)
+        #expect(store.needsAdminAccount)
+        _ = await store.createAccount(ForumNewAccount(username: "ada", name: "Ada", password: "long enough"))
+        #expect(store.needsAdminAccount, "a member account is not the owner's own")
+        _ = await store.createAccount(
+            ForumNewAccount(username: "grace", name: "Grace H", password: "long enough", role: .admin))
+        #expect(!store.needsAdminAccount)
+
+        let member = FakeForumGateway()
+        member.identity = ForumIdentity(me: ForumPerson(id: "u-1", name: "Ada", role: .member), agentMention: "@portal")
+        #expect(!(await makeStore(member)).needsAdminAccount)
+    }
+
     @Test("passwords change and reset through the gateway, and signing out tells it")
     internal func passwords() async {
         let gateway = FakeForumGateway()
@@ -746,6 +762,13 @@ internal struct ForumSignInTests {
                         .unreachable("x")] {
             #expect(failure.errorDescription?.isEmpty == false)
         }
+    }
+
+    @Test("a signed-in gateway is named for where it is and who is signed in")
+    internal func gatewayName() {
+        let ada = ForumPerson(id: "u-1", name: "Ada", role: .member, username: "ada")
+        #expect(ForumSignIn.gatewayName(for: "wss://harness.example.com/v1/ws", member: ada) == "harness.example.com (Ada)")
+        #expect(ForumSignIn.gatewayName(for: "10.0.0.5:8642", member: ada) == "10.0.0.5 (Ada)")
     }
 
     @Test("signing in to an address that is not one fails before any request")

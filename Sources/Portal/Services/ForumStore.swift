@@ -37,6 +37,12 @@ internal final class ForumStore: ObservableObject {
 
     internal var me: ForumPerson? { identity?.me }
 
+    /// True when this client is on the gateway's key and nobody has an admin
+    /// account yet: the moment to make one in the key holder's own name.
+    internal var needsAdminAccount: Bool {
+        me?.role == .owner && !members.contains { $0.role == .admin }
+    }
+
     /// True when this connection reaches the forum and nothing else, so the
     /// rest of the app has nothing to show.
     internal var isForumOnly: Bool { me?.isForumOnly ?? false }

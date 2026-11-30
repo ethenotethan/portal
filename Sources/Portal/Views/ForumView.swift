@@ -42,7 +42,7 @@ internal struct ForumView: View {
             if let failure = store.failure {
                 failureBar(failure)
             }
-            if store.me?.role == .owner, onAdminAccount != nil {
+            if store.needsAdminAccount, onAdminAccount != nil {
                 // Connected with the gateway's key: nothing carries a name yet.
                 HStack(spacing: 8) {
                     Image(systemName: "person.crop.circle.badge.plus")

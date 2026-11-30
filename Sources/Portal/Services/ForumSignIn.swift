@@ -47,6 +47,12 @@ internal enum ForumSignIn {
         return components.url
     }
 
+    /// What a signed-in gateway is called in the gateway switcher: where it is
+    /// and who is signed in there, so two accounts on one gateway read apart.
+    internal static func gatewayName(for gateway: String, member: ForumPerson) -> String {
+        "\(GatewayURL.normalize(gateway)?.host ?? gateway) (\(member.name))"
+    }
+
     /// True when the password would cross the network unencrypted.
     internal static func isUnencrypted(_ gateway: String) -> Bool {
         loginURL(for: gateway)?.scheme == "http"
