@@ -60,6 +60,7 @@ internal struct ContentView: View {
     /// A sign-in link the reader opened, held until they confirm the gateway it names.
     @State private var pendingForumJoin: ForumJoinRequest?
     @State private var showForumSignIn = false
+    @State private var memberSurface = MemberSurface.forum
     @StateObject private var forumStore = ForumStore()
     @State private var showFiles = false
     @State private var selectedTab = 0
@@ -93,9 +94,9 @@ internal struct ContentView: View {
     var body: some View {
         Group {
             if settings.isConfigured, forumStore.isForumOnly {
-                // Connected with a member's token: the gateway answers this
-                // connection for the forum and nothing else, so that is the app.
-                forumView
+                // Connected as a member: the gateway answers this connection for
+                // the forum and what its owner has shared, so that is the app.
+                memberSurfaces
             } else if settings.isConfigured {
                 #if os(iOS)
                 iosLayout
@@ -147,6 +148,9 @@ internal struct ContentView: View {
             ForumSignInSheet(onSignedIn: adoptForumSession, gateway: settings.isConfigured ? settings.gatewayURL : "")
         }
         .environment(\.openForumSignIn) { showForumSignIn = true }
+        .environment(
+            \.canShareArtifacts,
+            forumStore.me?.isManager == true && capabilitiesStore.capabilities.supportsArtifactSharing)
         .alert(
             "Sign in to this forum?",
             isPresented: Binding(get: { pendingForumJoin != nil }, set: { if !$0 { pendingForumJoin = nil } }),
@@ -1667,6 +1671,34 @@ spawnTreeStore.subscribe(to: client)
         }) else { return false }
         sessionList.selectSession(id: session.id)
         return true
+    }
+
+    /// What a member sees: the forum, and the artifacts shared with them.
+    private var memberSurfaces: some View {
+        VStack(spacing: 0) {
+            if capabilitiesStore.capabilities.supportsArtifactSharing {
+                Picker("Surface", selection: $memberSurface) {
+                    Text("Forum").tag(MemberSurface.forum)
+                    Text("Shared artifacts").tag(MemberSurface.artifacts)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 320)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("memberSurfacePicker")
+            }
+            switch memberSurface {
+            case .forum:
+                forumView
+            case .artifacts:
+                // The artifact list asks the gateway, which answers a member
+                // with the shared ones only.
+                ArtifactsPane { memberSurface = .forum }
+                    .environmentObject(gatewayClientWrapper)
+                    .environmentObject(capabilitiesStore)
+            }
+        }
+        .background(Theme.background)
     }
 
     /// The Forum, wired to this app's settings: who is signed in, with what,

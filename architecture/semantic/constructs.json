@@ -4537,13 +4537,14 @@
       ],
       "fields": {
         "entry_triggers": [
+          "trigger-2663a8da572d",
+          "trigger-3c1c2f90256d",
           "trigger-5ccb880b41db",
-          "trigger-6e25ddc35707",
+          "trigger-6b3bcde6cb38",
+          "trigger-7fd5fc2abb7b",
           "trigger-86901d8d660a",
-          "trigger-96f63ce7d9e8",
-          "trigger-aaac68b74ce1",
-          "trigger-ef57759bd9ba",
-          "trigger-f2a37a8f828c"
+          "trigger-bf26c42abbed",
+          "trigger-ef57759bd9ba"
         ],
         "owns_state_in": [
           "state:artifact-intents:ArtifactStore.idempotencyKeys",
@@ -4552,6 +4553,7 @@
           "state:artifact-intents:ArtifactStore.sortedArtifactsCache",
           "store:artifact-intents:ArtifactQueryStateStore",
           "store:local-services:ArtifactCommentStore",
+          "store:local-services:ArtifactSharingStore",
           "subscriber:ArtifactStore"
         ]
       },
@@ -4559,13 +4561,13 @@
       "kind": "page",
       "model": "us.anthropic.claude-fable-5-2",
       "open_questions": [
-        "Where `ArtifactListRow` calls `remove` and `ArtifactMaintenanceSection` calls `setMaintainers` on `ArtifactStore` is outside the excerpt.",
+        "Where `ArtifactListRow` calls `remove`, `ArtifactShareControl` calls `setShared` and `ArtifactMaintenanceSection` calls `setMaintainers` is outside the excerpt.",
         "Why `ArtifactDetailBody` calls `setGatewayClient` and `refreshJobs` on `CronListViewModel` is not visible in the excerpt.",
-        "`ArtifactCommentStore` and `ArtifactQueryStateStore` are members but do not appear in the excerpt; their role on this page is not shown.",
+        "`ArtifactCommentStore`, `ArtifactSharingStore` and `ArtifactQueryStateStore` are members but do not appear in the excerpt; their role on this page is not shown.",
         "`canvasBody`, `listBody` and `reconcileLayout` are truncated, so how the layout is persisted under `artifactCanvasLayout.v1` is not shown."
       ],
-      "purpose": "The architecture spec describes a living artifact as a named, persistent object the agent maintains across turns and sessions, which accumulates revisions and may carry its own verbs. This page gives the person running Portal one place to find those objects outside the conversation that produced them, resync them, and open one full-screen as a control surface. Without it, a living artifact would have no standing home to be browsed and acted on; that last consequence is inferred from the code.",
-      "source_revision": "45a99db979d2796fb7ff324f7e9f62aca9c297f2",
+      "purpose": "The architecture spec calls a living artifact a named, persistent object the agent maintains across turns and sessions, one that accumulates revisions and may carry its own verbs. This page gives the person running Portal a standing place to browse those objects outside the conversation that made them, resync them, and open one full-screen as a control surface. Without it they would have no home to be found and acted on; that consequence is inferred from the code.",
+      "source_revision": "9c343170ea00bf7943efd36a55b293112ec1594b",
       "summary": "`ArtifactCanvasView` is the root of the Artifacts page. It observes `ArtifactStore.shared`, calls `store.pull()` on appear and from a toolbar resync button, shows an empty state or a list or canvas body chosen by `viewMode`, reconciles the canvas layout when `store.sortedArtifactIDs` changes, and expands a chosen artifact in place through `ArtifactExpandedOverlay`."
     },
     {
@@ -5921,6 +5923,80 @@
       "summary": "`ArtifactCommentStore` is an `ObservableObject` that holds `ArtifactComment` lists per artifact id in the published `commentsByArtifact` dictionary. It lists, adds, resolves and deletes comments through an injected `ArtifactCommentGateway` client, mirrors each stored result into memory, and publishes a `failure` string when an action does not land."
     },
     {
+      "cited_hash": "03ea34b5f3afacdb04915aefb1265c03442f81d8b11f1b838678a93dcec500e9",
+      "evidence": [
+        {
+          "line": 21,
+          "path": "Sources/Portal/Services/ArtifactSharingStore.swift",
+          "text": "internal final class ArtifactSharingStore: ObservableObject {"
+        },
+        {
+          "line": 22,
+          "path": "Sources/Portal/Services/ArtifactSharingStore.swift",
+          "text": "@Published internal private(set) var sharedIDs: Set<String> = []"
+        },
+        {
+          "line": 32,
+          "path": "Sources/Portal/Services/ArtifactSharingStore.swift",
+          "text": "sharedIDs = []"
+        },
+        {
+          "line": 45,
+          "path": "Sources/Portal/Services/ArtifactSharingStore.swift",
+          "text": "sharedIDs = shared"
+        },
+        {
+          "line": 46,
+          "path": "Sources/Portal/Services/ArtifactSharingStore.swift",
+          "text": "} catch {"
+        },
+        {
+          "line": 60,
+          "path": "Sources/Portal/Services/ArtifactSharingStore.swift",
+          "text": "if try await client.artifactShare(id: artifactID, shared: shared) {"
+        },
+        {
+          "line": 68,
+          "path": "Sources/Portal/Services/ArtifactSharingStore.swift",
+          "text": "failure = \"Couldn't change sharing: \\(error.localizedDescription)\""
+        },
+        {
+          "line": 75,
+          "path": "Sources/Portal/Services/ArtifactSharingStore.swift",
+          "text": "sharedIDs.remove(artifactID)"
+        }
+      ],
+      "fields": {
+        "failure_mode": "silent",
+        "keyed_by": "artifact id (`String`) in `sharedIDs`",
+        "location": "`sharedIDs` and `failure` published properties on `ArtifactSharingStore`; not persisted locally",
+        "medium": "in_memory",
+        "read_when": [
+          "on_demand",
+          "on_event"
+        ],
+        "retention": "session",
+        "sensitive": false,
+        "writers": [
+          "subscriber:ArtifactStore"
+        ],
+        "written_when": [
+          "on_change"
+        ]
+      },
+      "key": "store:local-services:ArtifactSharingStore",
+      "kind": "store",
+      "model": "us.anthropic.claude-fable-5-2",
+      "open_questions": [
+        "Failure handling is split: `refresh()` swallows errors, while `setShared(_:_:)` sets `failure` and returns false; `silent` covers only the former.",
+        "Which methods `ArtifactStore` calls (`refresh()`, `forget(_:)`, `isShared(_:)`) is not shown; the edge only says it uses this store.",
+        "Who calls `setClient(_:)` and `setShared(_:_:)` is not visible in the excerpts."
+      ],
+      "purpose": "Lets the person running Portal see which living artifacts are shared with everyone invited to the gateway and which are private, and flip that from the Share control. Per `docs/rpc-reference.md`, everything is private unless its owner shares it, and `artifact.list` marks each artifact `shared`, which is what this store reads. Without it the Share control would have no known state to show and no way to report why a change did not land.",
+      "source_revision": "9c343170ea00bf7943efd36a55b293112ec1594b",
+      "summary": "`ArtifactSharingStore` is an `ObservableObject` holding the set of shared artifact ids (`sharedIDs`) and a `failure` message in memory. `refresh()` replaces the set from the gateway's `artifactSharedIDs()`, `setShared(_:_:)` calls `artifactShare(id:shared:)` and updates the set from the answer, `forget(_:)` drops a deleted artifact, and `setClient(_:)` swaps the gateway client and clears the set."
+    },
+    {
       "cited_hash": "065b6763aaa12b882e83430e6232e4214d76641e9c1c437466981df2f189bd8c",
       "evidence": [
         {
@@ -6616,7 +6692,7 @@
       "summary": "`ActivityInboxViewModel` subscribes to `eventStream` on the main run loop in `setGatewayClient(_:)` and routes each `GatewayEvent` through `handle(_:eventSessionID:)`. Activity events are upserted directly. Approval, clarify, sudo, secret, error, background and subagent events become synthesized `ActivityItem`s in `ActivityStore`, and most are sent to `NotificationService`."
     },
     {
-      "cited_hash": "258973e9df0231a79bef1864ec49096f056d70e36ff5dcd80835a512f1a07950",
+      "cited_hash": "cfaf50fc40ac26be0f096cf5110759e51ce9aad472ec6548c0b89dd38bedf7e6",
       "evidence": [
         {
           "line": 18,
@@ -6634,44 +6710,24 @@
           "text": "internal let live = ArtifactQueryStateStore()"
         },
         {
-          "line": 35,
-          "path": "Sources/Portal/Services/ArtifactStore.swift",
-          "text": "internal let comments = ArtifactCommentStore()"
-        },
-        {
-          "line": 82,
+          "line": 85,
           "path": "Sources/Portal/Services/ArtifactStore.swift",
           "text": "private var idempotencyKeys: [String: String] = [:]"
         },
         {
-          "line": 88,
+          "line": 91,
           "path": "Sources/Portal/Services/ArtifactStore.swift",
           "text": "@Published internal var focusedGatewayID: UUID? {"
         },
         {
-          "line": 103,
+          "line": 106,
           "path": "Sources/Portal/Services/ArtifactStore.swift",
           "text": "self.init(fileURL: folder.appendingPathComponent(\"artifacts.json\"))"
         },
         {
-          "line": 120,
+          "line": 123,
           "path": "Sources/Portal/Services/ArtifactStore.swift",
           "text": "func upsert(id: String, kind: String, title: String?, content: String) -> LivingArtifact {"
-        },
-        {
-          "line": 153,
-          "path": "Sources/Portal/Services/ArtifactStore.swift",
-          "text": "func applyAction("
-        },
-        {
-          "line": 214,
-          "path": "Sources/Portal/Services/ArtifactStore.swift",
-          "text": "internal func runQuery(artifactID: String, queryID: String, rawParams: String, rawCursor: String = \"\") {"
-        },
-        {
-          "line": 235,
-          "path": "Sources/Portal/Services/ArtifactStore.swift",
-          "text": "internal func releaseQueries(artifactID: String) {"
         }
       ],
       "fields": {
@@ -6688,6 +6744,7 @@
           "`focusedGatewayID: UUID?` (`@Published`)",
           "`idempotencyKeys`, `querySubscriptions`, `queryTasks`, `queryCoalescer`",
           "`live: ArtifactQueryStateStore` (`queryStates`, `intentStates`)",
+          "`sharing: ArtifactSharingStore`",
           "`sortedArtifactsCache` and `sortedArtifactIDsCache`",
           "`syncAvailable: Bool?`, weak `client`, `pushTask`"
         ]
@@ -6696,11 +6753,12 @@
       "kind": "surface",
       "model": "us.anthropic.claude-fable-5-2",
       "open_questions": [
+        "How `ArtifactSharingStore` and `ArtifactCommentStore` are populated from this store is not shown in the excerpt.",
         "The excerpt truncates before `invokeIntent`, `schedulePush`, `persistToDisk` and how `client` is set; how `eventStream` reaches the store is not visible.",
         "`performQuery` takes `retryingConflict`, but the `.conflict` branch is cut off, so the retry behaviour is unconfirmed."
       ],
       "purpose": "Per `artifact-intents.md`, a living artifact is a named, persistent object the agent maintains across turns and sessions, and one the user can act on. `ArtifactStore` keeps that object on the device for the person running Portal, so revisions accumulate, their triage reaches agents, and live query results redraw only the affected slot. Without it an artifact would be a rendered message, not a control surface.",
-      "source_revision": "780205cc1794d9577de88fb9b6b9aebc8a3c11e9",
+      "source_revision": "9c343170ea00bf7943efd36a55b293112ec1594b",
       "summary": "`ArtifactStore` is a shared `ObservableObject` holding each `LivingArtifact` by id. `upsert` merges fence bodies, `applyAction` applies declared per-entry actions, and `runQuery` runs coalesced page queries through an `ArtifactGateway`. It loads from and persists to `portal/artifacts.json`, and reads query and intent states through `ArtifactQueryStateStore`."
     },
     {

@@ -56,6 +56,12 @@ struct GatewayCapabilities: Equatable, Sendable {
         })
     }
 
+    /// Whether the gateway lets its owner share artifacts with the people
+    /// invited to it (artifact.share). Gates the Share control.
+    internal var supportsArtifactSharing: Bool {
+        capabilityNames.contains("artifact.share")
+    }
+
     /// Whether the gateway has a forum (forum.*): channels the people on it
     /// share. Gates the Forum surface.
     internal var supportsForum: Bool {

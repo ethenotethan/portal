@@ -33,6 +33,9 @@ final class ArtifactStore: ObservableObject {
     /// Comments the reader pinned to artifacts. Its own observable for the
     /// same reason as `live`: a new comment is not a change to the artifact.
     internal let comments = ArtifactCommentStore()
+    /// Which artifacts are shared with the people on the gateway. Its own
+    /// observable for the same reason: sharing is not a change to the artifact.
+    internal let sharing = ArtifactSharingStore()
 
     // MARK: - Intent invocation state
 
@@ -705,6 +708,8 @@ final class ArtifactStore: ObservableObject {
         guard self.client !== client else { return }
         self.client = client
         comments.setClient(client as? any ArtifactCommentGateway)
+        sharing.setClient(client as? any ArtifactSharingGateway)
+        Task { await sharing.refresh() }
         syncAvailable = nil
         eventCancellable = client.eventStream
             .receive(on: RunLoop.main)
@@ -720,6 +725,8 @@ final class ArtifactStore: ObservableObject {
         switch event {
         case .artifactChanged(let id, let deleted):
             applyRemoteChange(id: id, deleted: deleted)
+            // Sharing an artifact announces itself as a change to it.
+            Task { await sharing.refresh() }
         case .artifactQueryChanged(let artifactID, let queryID, let status, let reason):
             applyQueryChange(artifactID: artifactID, queryID: queryID, status: status, reason: reason)
         case .artifactCommentChanged(let artifactID, _, _, _):
@@ -743,6 +750,7 @@ final class ArtifactStore: ObservableObject {
     private func applyRemoteChange(id: String, deleted: Bool) {
         if deleted {
             comments.forget(artifactID: id)
+            sharing.forget(id)
             if artifacts.removeValue(forKey: id) != nil { persistToDisk() }
             return
         }

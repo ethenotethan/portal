@@ -65,3 +65,37 @@ extension GatewayClient: ArtifactCommentGateway {
         return ArtifactComment.from(response.result?.dictionaryValue?["comment"]?.dictionaryValue)
     }
 }
+
+// Client surface for sharing artifacts with the people on a gateway
+// (`artifact.share`). What is shared is read from `artifact.list`, which marks
+// each artifact; the artifact model itself does not carry it.
+
+extension GatewayClient: ArtifactSharingGateway {
+    internal func artifactSharedIDs() async throws -> Set<String>? {
+        let response = try await callWithRetry("artifact.list", params: [:])
+        if let error = response.error {
+            if error.code == -32601 { return nil }
+            throw GatewayError.rpcError(JSONRPCError(code: error.code, message: error.message))
+        }
+        return Self.sharedIDs(in: response.result?.dictionaryValue?["artifacts"]?.arrayValue ?? [])
+    }
+
+    /// The ids marked shared in an `artifact.list` result. Pure, so a gateway
+    /// that predates sharing (no mark on any row) is testable: nothing is shared.
+    internal static func sharedIDs(in rows: [AnyCodable]) -> Set<String> {
+        Set(rows.compactMap { row in
+            guard let d = row.dictionaryValue, d["shared"]?.boolValue == true else { return nil }
+            return d["id"]?.stringValue
+        })
+    }
+
+    internal func artifactShare(id: String, shared: Bool) async throws -> Bool {
+        let response = try await call("artifact.share", params: [
+            "id": AnyCodable(id), "shared": AnyCodable(shared),
+        ])
+        if let error = response.error {
+            throw GatewayError.rpcError(JSONRPCError(code: error.code, message: error.message))
+        }
+        return response.result?.dictionaryValue?["artifact"]?.dictionaryValue?["shared"]?.boolValue ?? shared
+    }
+}
