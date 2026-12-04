@@ -4537,14 +4537,15 @@
       ],
       "fields": {
         "entry_triggers": [
-          "trigger-2663a8da572d",
-          "trigger-3c1c2f90256d",
-          "trigger-5ccb880b41db",
-          "trigger-6b3bcde6cb38",
-          "trigger-7fd5fc2abb7b",
-          "trigger-86901d8d660a",
+          "trigger-c3ea65621612",
+          "trigger-5e92e085a061",
+          "trigger-75858bbdea6a",
           "trigger-bf26c42abbed",
-          "trigger-ef57759bd9ba"
+          "trigger-a93659e31ac0",
+          "trigger-871392dd1c03",
+          "trigger-569bdfed6bf4",
+          "trigger-3672ef6e6bdb",
+          "trigger-5ccb880b41db"
         ],
         "owns_state_in": [
           "state:artifact-intents:ArtifactStore.idempotencyKeys",
@@ -4568,7 +4569,7 @@
       ],
       "purpose": "The architecture spec calls a living artifact a named, persistent object the agent maintains across turns and sessions, one that accumulates revisions and may carry its own verbs. This page gives the person running Portal a standing place to browse those objects outside the conversation that made them, resync them, and open one full-screen as a control surface. Without it they would have no home to be found and acted on; that consequence is inferred from the code.",
       "source_revision": "9c343170ea00bf7943efd36a55b293112ec1594b",
-      "summary": "`ArtifactCanvasView` is the root of the Artifacts page. It observes `ArtifactStore.shared`, calls `store.pull()` on appear and from a toolbar resync button, shows an empty state or a list or canvas body chosen by `viewMode`, reconciles the canvas layout when `store.sortedArtifactIDs` changes, and expands a chosen artifact in place through `ArtifactExpandedOverlay`."
+      "summary": "`ArtifactCanvasView` roots the Artifacts page. It observes `ArtifactStore.shared`, refreshes from the gateway, shows an empty state or a list or canvas selected by `viewMode`, filters the list with persistent folder tabs, and opens a chosen living artifact through `ArtifactExpandedOverlay`."
     },
     {
       "cited_hash": "a03f84bc95575bf3b209c0875cd460c37af517826b77fc2cfe264fa8b5ebe571",
