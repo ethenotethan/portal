@@ -152,10 +152,10 @@ internal struct InlineMathTests {
 }
 
 @Suite("Stat Tiles")
-struct StatTileSpecTests {
+internal struct StatTileSpecTests {
 
     @Test("Parses tiles with all fields and defaults")
-    func fullTile() {
+    internal func fullTile() {
         let spec = StatTileSpec.parse("""
         {"tiles": [
           {"label": "Requests", "value": 128400, "unit": "/day",
@@ -171,7 +171,7 @@ struct StatTileSpecTests {
     }
 
     @Test("Numeric values auto-compact")
-    func compactFormatting() {
+    internal func compactFormatting() {
         #expect(StatTileSpec.TileValue.number(128_400).display == "128.4K")
         #expect(StatTileSpec.TileValue.number(4_200_000).display == "4.2M")
         #expect(StatTileSpec.TileValue.number(2_100_000_000).display == "2.1B")
@@ -217,7 +217,7 @@ struct StatTileSpecTests {
     }
 
     @Test("Empty or malformed specs return nil")
-    func malformed() {
+    internal func malformed() {
         #expect(StatTileSpec.parse("{\"tiles\": []}") == nil)
         #expect(StatTileSpec.parse("not json") == nil)
         #expect(StatTileSpec.parse("{\"tiles\": [{\"label\": \"x\"}]}") == nil)  // missing value
@@ -230,10 +230,10 @@ struct StatTileSpecTests {
 // running the suite on the main actor costs nothing.
 @MainActor
 @Suite("Network Graph Spec")
-struct NetworkGraphSpecTests {
+internal struct NetworkGraphSpecTests {
 
     @Test("Parses nodes/edges; label defaults to id; size clamps")
-    func parsesSpec() {
+    internal func parsesSpec() {
         let spec = NetworkGraphSpec.parse("""
         {"title": "Services", "nodes": [
            {"id": "api", "label": "API", "group": "backend", "size": 9},
@@ -254,7 +254,7 @@ struct NetworkGraphSpecTests {
 
 
     @Test("Duplicate nodes dedupe; dangling edges drop instead of failing")
-    func sanitizes() {
+    internal func sanitizes() {
         let spec = NetworkGraphSpec.parse("""
         {"nodes": [{"id": "a"}, {"id": "a"}, {"id": "b"}],
          "edges": [{"from": "a", "to": "b"}, {"from": "a", "to": "ghost"}]}
@@ -264,7 +264,7 @@ struct NetworkGraphSpecTests {
     }
 
     @Test("Empty nodes or malformed JSON return nil")
-    func malformed() {
+    internal func malformed() {
         #expect(NetworkGraphSpec.parse("{\"nodes\": []}") == nil)
         #expect(NetworkGraphSpec.parse("graph TD\nA-->B") == nil)
     }
@@ -309,7 +309,7 @@ struct NetworkGraphSpecTests {
     }
 
     @Test("Mermaid syntax in a graph fence is detected for rerouting")
-    func mermaidSniff() {
+    internal func mermaidSniff() {
         #expect(NetworkGraphView.looksLikeMermaid("graph TD\n  A --> B"))
         #expect(NetworkGraphView.looksLikeMermaid("flowchart LR\n  A --> B"))
         #expect(!NetworkGraphView.looksLikeMermaid("{\"nodes\": []}"))
@@ -344,7 +344,7 @@ struct NetworkGraphSpecTests {
 }
 
 @Suite("Living Artifacts")
-struct LivingArtifactTests {
+internal struct LivingArtifactTests {
 
     @Test("Map merge unions markers by label; incoming wins conflicts")
     internal func mapMerge() throws {
@@ -372,7 +372,7 @@ struct LivingArtifactTests {
     }
 
     @Test("Non-map kinds replace wholesale; malformed JSON never bricks")
-    func replaceAndResilience() {
+    internal func replaceAndResilience() {
         #expect(ArtifactMerge.merge(kind: "chart", existing: "{\"a\":1}", incoming: "{\"b\":2}") == "{\"b\":2}")
         // Malformed incoming on a map: incoming passes through (no crash, no brick).
         let out = ArtifactMerge.merge(kind: "map", existing: "{\"markers\":[]}", incoming: "not json")
@@ -412,7 +412,7 @@ struct LivingArtifactTests {
     }
 
     @Test("MapSpec parses markers and groups")
-    func mapSpec() {
+    internal func mapSpec() {
         let spec = MapSpec.parse("""
         {"id": "bkk", "title": "BKK", "markers": [
           {"lat": 13.72, "lon": 100.58, "label": "A", "group": "shortlist"},
@@ -514,10 +514,10 @@ internal struct DatasetKindTests {
 }
 
 @Suite("Artifact Actions")
-struct ArtifactActionTests {
+internal struct ArtifactActionTests {
 
     @Test("Actions parse; malformed entries drop without breaking the rest")
-    func parsing() {
+    internal func parsing() {
         let actions = ArtifactAction.parse([
             ["field": "status", "type": "choice", "options": ["going", "not going"]],
             ["field": "reached_out", "type": "toggle"],
@@ -553,7 +553,7 @@ struct ArtifactActionTests {
     }
 
     @Test("setField updates map markers by label")
-    func setFieldMap() {
+    internal func setFieldMap() {
         let content = """
         {"markers": [{"lat": 1.0, "lon": 2.0, "label": "Ekkamai loft"}]}
         """
@@ -574,7 +574,7 @@ struct ArtifactActionTests {
     }
 
     @Test("markDeleted tombstones; spec parsers hide tombstoned entries")
-    func tombstone() {
+    internal func tombstone() {
         let content = """
         {"key": "name", "rows": [{"name": "A"}, {"name": "B"}]}
         """
@@ -593,7 +593,7 @@ struct ArtifactActionTests {
     }
 
     @Test("Merge carries tombstones — agent re-emitting a deleted row can't resurrect it")
-    func tombstoneSurvivesMerge() {
+    internal func tombstoneSurvivesMerge() {
         let existing = """
         {"key": "name", "rows": [{"name": "A", "_deleted": true}, {"name": "B"}]}
         """
@@ -614,7 +614,7 @@ struct ArtifactActionTests {
     }
 
     @Test("Map merge carries marker tombstones the same way")
-    func mapTombstoneSurvivesMerge() {
+    internal func mapTombstoneSurvivesMerge() {
         let existing = """
         {"markers": [{"lat": 1.0, "lon": 2.0, "label": "gone", "_deleted": true}]}
         """
@@ -628,7 +628,7 @@ struct ArtifactActionTests {
     }
 
     @Test("Action-field values ride on map markers via extra")
-    func markerExtraFields() {
+    internal func markerExtraFields() {
         let content = """
         {"markers": [{"lat": 1.0, "lon": 2.0, "label": "loft", "reached_out": true, "score": 8}]}
         """
@@ -639,7 +639,7 @@ struct ArtifactActionTests {
     }
 
     @Test("isTruthy accepts bool-ish forms")
-    func truthy() {
+    internal func truthy() {
         #expect(ArtifactAction.isTruthy("true"))
         #expect(ArtifactAction.isTruthy("1"))
         #expect(!ArtifactAction.isTruthy("false"))
@@ -650,9 +650,9 @@ struct ArtifactActionTests {
 }
 
 @Suite("Ensemble Model")
-struct EnsembleModelTests {
+internal struct EnsembleModelTests {
 
-    static let fixture = """
+    internal static let fixture = """
     {"id": "bkk-life", "title": "Bangkok Base",
      "entities": {
        "apartments": {"key": "name", "items": [
@@ -676,7 +676,7 @@ struct EnsembleModelTests {
     """
 
     @Test("Spec parses sets, filters tombstones, drops broken-set relations")
-    func parsing() {
+    internal func parsing() {
         let spec = ModelSpec.parse(Self.fixture)!
         #expect(spec.entitySets.count == 2)
         let apartments = spec.entitySet(named: "apartments")!
@@ -691,7 +691,7 @@ struct EnsembleModelTests {
     }
 
     @Test("Entity refs parse and resolve case-insensitively")
-    func refs() {
+    internal func refs() {
         let spec = ModelSpec.parse(Self.fixture)!
         let ref = ModelSpec.EntityRef("apartments/seed mingle")!
         #expect(spec.item(for: ref)?["rent"] == "22000")
@@ -707,7 +707,7 @@ struct EnsembleModelTests {
     }
 
     @Test("Map projection: coordinates become markers grouped by set")
-    func mapProjection() {
+    internal func mapProjection() {
         let spec = ModelSpec.parse(Self.fixture)!
         let json = ModelProjections.mapJSON(spec: spec, view: spec.views[0])!
         let mapSpec = MapSpec.parse(json)!
@@ -716,7 +716,7 @@ struct EnsembleModelTests {
     }
 
     @Test("Graph projection: entities as nodes, relations as edges, tombstoned endpoints dropped")
-    func graphProjection() {
+    internal func graphProjection() {
         let spec = ModelSpec.parse(Self.fixture)!
         let view = spec.views[2]
         let json = ModelProjections.graphJSON(spec: spec, view: view)!
@@ -732,7 +732,7 @@ struct EnsembleModelTests {
 
 
     @Test("Chart projection: one series per set, y from field")
-    func chartProjection() {
+    internal func chartProjection() {
         let spec = ModelSpec.parse(Self.fixture)!
         let json = ModelProjections.chartJSON(spec: spec, view: spec.views[3])!
         guard case .success(let chart) = ChartSpec.parse(json) else {
@@ -744,7 +744,7 @@ struct EnsembleModelTests {
     }
 
     @Test("Default views: map + table (+ graph when relations)")
-    func defaultViews() {
+    internal func defaultViews() {
         let spec = ModelSpec.parse("""
         {"entities": {"things": {"key": "id", "items": [{"id": "a", "lat": 1.0, "lon": 2.0}]}},
          "relations": [{"from": "things/a", "to": "things/a", "type": "self"}]}
@@ -785,7 +785,7 @@ struct EnsembleModelTests {
     }
 
     @Test("Model merge: per-set union by key, tombstone carry, relations by triple")
-    func merge() {
+    internal func merge() {
         let existing = """
         {"entities": {"apartments": {"key": "name", "items": [
            {"name": "A", "_deleted": true}, {"name": "B", "status": "viewed"}]}},
@@ -810,7 +810,7 @@ struct EnsembleModelTests {
     }
 
     @Test("Action engine routes set/key refs into entity items")
-    func actionEngine() {
+    internal func actionEngine() {
         let out = ArtifactActionEngine.setField(
             in: Self.fixture, kind: "model", entryKey: "apartments/Fuse",
             field: "status", value: "viewed"
@@ -827,7 +827,7 @@ struct EnsembleModelTests {
     }
 
     @Test("Fence routing recognizes model")
-    func routing() {
+    internal func routing() {
         #expect(MarkdownParser.isModelLanguage("model"))
         #expect(MarkdownParser.isModelLanguage(" Model "))
         #expect(!MarkdownParser.isModelLanguage("mode"))
@@ -835,10 +835,10 @@ struct EnsembleModelTests {
 }
 
 @Suite("Model Markdown Views")
-struct ModelMarkdownViewTests {
+internal struct ModelMarkdownViewTests {
 
     @Test("Markdown views parse in declaration order; empty text drops")
-    func parsing() {
+    internal func parsing() {
         let spec = ModelSpec.parse("""
         {"entities": {"things": {"key": "id", "items": [{"id": "a"}]}},
          "views": [
@@ -854,7 +854,7 @@ struct ModelMarkdownViewTests {
     }
 
     @Test("Two same-kind views get distinct ids (ForEach identity)")
-    func distinctIDs() {
+    internal func distinctIDs() {
         let spec = ModelSpec.parse("""
         {"entities": {"things": {"key": "id", "items": [{"id": "a"}]}},
          "views": [{"type": "markdown", "text": "one"}, {"type": "markdown", "text": "two"}]}
