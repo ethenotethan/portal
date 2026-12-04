@@ -42,6 +42,40 @@ internal struct HTMLArtifactIntentBridgeTests {
         #expect(HTMLArtifactIntentRequest(url: url, expectedNonce: "test-nonce") == nil)
     }
 
+    @Test("entity references accept the byte limit but reject overflow and control characters")
+    internal func validatesEntityReferences() throws {
+        func requestURL(entityRef: String) throws -> URL {
+            var components = URLComponents()
+            components.scheme = HTMLArtifactIntentRequest.scheme
+            components.host = HTMLArtifactIntentRequest.host
+            components.queryItems = [
+                URLQueryItem(name: "binding_id", value: "start-issue"),
+                URLQueryItem(name: "entity_ref", value: entityRef),
+                URLQueryItem(name: "nonce", value: "test-nonce"),
+            ]
+            return try #require(components.url)
+        }
+
+        let maximum = String(repeating: "a", count: 512)
+        let accepted = try #require(HTMLArtifactIntentRequest(
+            url: requestURL(entityRef: maximum),
+            expectedNonce: "test-nonce"
+        ))
+        #expect(accepted.entityRef == maximum)
+
+        let oversized = String(repeating: "a", count: 513)
+        let oversizedURL = try requestURL(entityRef: oversized)
+        #expect(HTMLArtifactIntentRequest(
+            url: oversizedURL,
+            expectedNonce: "test-nonce"
+        ) == nil)
+        let controlCharacterURL = try requestURL(entityRef: "issues/ARC-42\nadmin")
+        #expect(HTMLArtifactIntentRequest(
+            url: controlCharacterURL,
+            expectedNonce: "test-nonce"
+        ) == nil)
+    }
+
     @Test("resolves only declared intent actions")
     internal func resolvesDeclaredIntent() {
         let actions = ArtifactAction.parse([
