@@ -305,6 +305,7 @@ internal struct ArtifactDetailBody: View, Equatable {
     @State private var tab: Tab = .rendered
     @State private var cronVM = CronListViewModel()
     @State private var showsExpandedArtifact = false
+    @Environment(\.canShareArtifacts) private var canShareArtifacts
 
     internal static func showsExpandControl(isRenderedTab: Bool, isIOS: Bool) -> Bool {
         isIOS && isRenderedTab
@@ -336,6 +337,9 @@ internal struct ArtifactDetailBody: View, Equatable {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Expand artifact to full screen")
                     .accessibilityIdentifier("artifactExpandButton")
+                }
+                if canShareArtifacts {
+                    ArtifactShareControl(artifactID: artifact.id)
                 }
                 ArtifactExportMenu(artifact: artifact)
                 if horizontalSizeClass != .compact {

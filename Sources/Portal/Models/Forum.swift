@@ -314,3 +314,10 @@ extension EnvironmentValues {
         set { self[OpenForumSignInKey.self] = newValue }
     }
 }
+
+/// The surfaces a member's Portal has: the gateway answers that connection
+/// for the forum and for what its owner has shared.
+internal enum MemberSurface: Hashable, Sendable {
+    case forum
+    case artifacts
+}

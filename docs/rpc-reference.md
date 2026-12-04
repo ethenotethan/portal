@@ -125,6 +125,20 @@ gateway contract in `harness/docs/api/artifact-queries.md`.
 | `artifact.query.unsubscribe` | `subscription` | Drop a handle; the slot stops being polled with its last subscriber |
 | `artifact.query.handlers` | — | Registered read handlers and their parameter schemas (what a manifest may declare against) |
 
+### artifact.share
+
+Everything is private unless its owner shares it. `artifact.share {id,
+shared}` shares one artifact with everyone invited to the gateway, or makes it
+private again; the gateway also shares by folder (`artifact.share_folder`),
+which Portal does not expose yet. `artifact.list` marks each artifact `shared`,
+which is what `ArtifactSharingStore` reads. Owner or admin only; the Share
+control appears when the gateway advertises `artifact.share`.
+
+Connected as a member, Portal shows the forum and a "Shared artifacts" list:
+`artifact.list` answers a member with the shared artifacts only, and a private
+one reads as not found. A member can edit a shared artifact; its buttons and
+live queries do nothing for them, since those run on the gateway.
+
 ### artifact.comment.*
 
 Comments the reader pins to a spot on a rendered HTML artifact. The page
