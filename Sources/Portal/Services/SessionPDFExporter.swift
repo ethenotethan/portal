@@ -15,7 +15,7 @@ private let log = PortalLogger(category: "SessionPDFExporter")
 /// so anything async (the native BeautifulMermaid layout or the WKWebView
 /// mermaid.js fallback) has to resolve first.
 @MainActor
-enum SessionPDFExporter {
+internal enum SessionPDFExporter {
 
     private static let pageSize = CGSize(width: 612, height: 792) // US Letter
     private static let margin: CGFloat = 40
@@ -25,7 +25,7 @@ enum SessionPDFExporter {
 
     /// Render `messages` to PDF data. Returns nil for an empty session or if
     /// the PDF context cannot be created.
-    static func export(messages: [ChatMessage], title: String, assistantName: String) async -> Data? {
+    internal static func export(messages: [ChatMessage], title: String, assistantName: String) async -> Data? {
         guard !messages.isEmpty else { return nil }
         let diagramImages = await renderDiagramImages(in: messages)
         let rows = buildRows(
