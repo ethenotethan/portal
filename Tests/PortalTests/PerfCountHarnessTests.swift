@@ -6,6 +6,41 @@ import AppKit
 #endif
 @testable import Portal
 
+#if PERF_COUNTERS
+@MainActor
+private func thoughtGraphReasoningLabelSortCounts() -> [String: Int] {
+    PerfCounter.reset()
+    let nodes = (0..<96).map { index in
+        ThoughtGraphNode(
+            id: "thought-\(index)",
+            name: index.isMultiple(of: 3) ? "reasoning" : "read_file",
+            isComplete: !index.isMultiple(of: 8),
+            durationSeconds: index.isMultiple(of: 8) ? nil : 0.2,
+            startedAt: Date(timeIntervalSinceReferenceDate: 1_000_000 + Double((index * 37) % 96) * 0.25)
+        )
+    }
+    let engine = ThoughtGraphLayoutEngine()
+    engine.layout(nodes: nodes)
+    let afterLiveLayout = PerfCounter.snapshot()["thoughtGraph.reasoningLabelSortComparisons"] ?? 0
+    #expect(afterLiveLayout == 31, "32 reasoning layouts should take 31 comparisons when already ordered")
+    for _ in 0..<30 { _ = engine.reasoningLayouts }
+    #expect(PerfCounter.snapshot()["thoughtGraph.reasoningLabelSortComparisons"] == afterLiveLayout)
+    engine.layout(nodes: nodes.map { source in
+        var settled = source
+        settled.isComplete = true
+        settled.durationSeconds = settled.durationSeconds ?? 1
+        return settled
+    })
+    let afterSettledLayout = PerfCounter.snapshot()["thoughtGraph.reasoningLabelSortComparisons"] ?? 0
+    #expect(afterSettledLayout == 62, "the same-count settled update should perform exactly one more cached sort")
+    for _ in 0..<30 { _ = engine.reasoningLayouts }
+    let counts = PerfCounter.snapshot()
+    #expect(counts["thoughtGraph.reasoningLabelSortComparisons"] == afterSettledLayout)
+    #expect(afterSettledLayout > afterLiveLayout, "same-count settled input must refresh the cached order")
+    return counts
+}
+#endif
+
 /// Performance ratchet harness: drives the instrumented hot pure paths with
 /// FIXED-SIZE inputs and records how many algorithmic operations each performs.
 ///
@@ -156,6 +191,13 @@ internal struct PerfCountHarnessTests {
         // Four tiers (mine, archived, cron, other), each sorted once for the
         // one session list, however many times the sidebar's body reads them.
         #expect(sorts["sessions.sidebarSort"] == 4, "sidebar sort per render, not per change")
+
+        // ── Scenario: thoughtGraph.reasoningLabelSortComparisons ─────────────
+        // A fixed 96-node graph with 32 reasoning beats is read for 30 live
+        // animation frames, then updated in-place to a settled graph with the
+        // same node count and read for 30 more frames. Sorting belongs to the
+        // two layout changes, never the 60 draw reads.
+        merged.merge(thoughtGraphReasoningLabelSortCounts()) { _, new in new }
 
         // ── Scenario: gateway.poll.* / artifact.query.coalesced ──────────────
         // The poll schedule and the query coalescer are pure, so a fixed script

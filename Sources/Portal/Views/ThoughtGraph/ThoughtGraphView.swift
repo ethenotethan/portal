@@ -219,10 +219,9 @@ internal struct ThoughtGraphView: View {
         }
     }
 
-    /// Layout trigger key — changes when the visible node set changes.
-    private var layoutKey: String {
-        "\(visibleNodes.count)-\(collapsedAgentIDs.sorted().joined(separator: ","))"
-    }
+    /// Layout trigger key — the complete geometry input, so timing, role,
+    /// ownership and parent updates invalidate layout even at the same count.
+    private var layoutKey: [ThoughtGraphNode] { visibleNodes.map(\.layoutInput) }
 
     // MARK: - Body
 
@@ -811,7 +810,7 @@ internal struct ThoughtGraphView: View {
         var lastLabelRightByRow: [Int: CGFloat] = [:]
         let approxCharWidth: CGFloat = 5.4   // ~9pt medium
 
-        for layout in engine.layouts.sorted(by: { $0.x < $1.x }) {
+        for layout in engine.reasoningLayouts {
             guard let node = nodeIndex[layout.nodeID], node.category == .reasoning,
                   let label = reasoningLabel(node), !label.isEmpty else { continue }
 

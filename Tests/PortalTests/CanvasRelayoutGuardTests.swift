@@ -350,6 +350,27 @@ internal struct CanvasRelayoutGuardTests {
         )
     }
 
+    @Test("reasoning label ordering is cached outside the animation frame")
+    internal func reasoningLabelsDoNotSortPerFrame() throws {
+        let source = try Self.source("Views/ThoughtGraph/ThoughtGraphView.swift")
+        #expect(
+            source.contains("for layout in engine.reasoningLayouts"),
+            "the draw pass must consume the layout engine's cached left-to-right reasoning order"
+        )
+        #expect(
+            !source.contains("engine.layouts.sorted"),
+            "the 30 Hz draw pass must not sort the full layout array"
+        )
+        #expect(
+            source.contains("private var layoutKey: [ThoughtGraphNode]"),
+            "same-count node updates must still invalidate the cached layout"
+        )
+        #expect(
+            source.contains("if !isSelected && !isHovered"),
+            "selected and hovered reasoning labels must keep bypassing collision decluttering"
+        )
+    }
+
     @Test("the canvas's Turns mode computes liveness instead of hardcoding settled")
     internal func turnsModeKnowsTheLiveTurn() throws {
         let source = try Self.source("Views/ThoughtGraph/SessionChatCanvas.swift")
