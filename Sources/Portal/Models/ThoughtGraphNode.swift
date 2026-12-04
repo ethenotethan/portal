@@ -5,7 +5,7 @@ import Foundation
 /// A single node in the live agent thought graph DAG, representing one tool invocation
 /// during an active chat streaming turn. Rendered as a node in the visualization with
 /// dependency edges connecting to parent nodes.
-struct ThoughtGraphNode: Identifiable, Codable, ToolCallRepresentable, TokenAccountable {
+internal struct ThoughtGraphNode: Identifiable, Codable, Equatable, ToolCallRepresentable, TokenAccountable {
     /// The tool_call_id from gateway events (tool.start / tool.complete).
     let id: String
 
@@ -129,6 +129,22 @@ struct ThoughtGraphNode: Identifiable, Codable, ToolCallRepresentable, TokenAcco
         if isAgent { return .agent }
         if isReasoning { return .reasoning }
         return ThoughtGraphLayoutEngine.ToolCategory.classify(name: name)
+    }
+
+    /// Equality projection for layout invalidation. Preserve every field the
+    /// layout engine reads while dropping display-only streaming telemetry that
+    /// would otherwise trigger full relayouts without changing geometry.
+    internal var layoutInput: ThoughtGraphNode {
+        var input = self
+        input.summary = nil
+        input.isComplete = false
+        input.isError = false
+        input.depth = 0
+        input.modelName = nil
+        input.costUSD = nil
+        input.totalTokens = nil
+        input.agentThinking = nil
+        return input
     }
 
     /// Extract the file path or target from the tool's context string.

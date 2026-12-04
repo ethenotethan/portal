@@ -67,6 +67,10 @@ internal final class ThoughtGraphLayoutEngine: ObservableObject {
     /// `x` is the bar's LEFT edge (time start); `y` is the lane center.
     @Published internal var layouts: [ThoughtGraphLayout] = []
 
+    /// Reasoning-node layouts in the exact left-to-right order used by the
+    /// label decluttering pass. Recomputed with layout input, never per frame.
+    internal private(set) var reasoningLayouts: [ThoughtGraphLayout] = []
+
     /// Typed edges (spawn edges from a delegating tool to a subagent lane).
     @Published internal var edges: [ThoughtGraphEdge] = []
 
@@ -132,6 +136,7 @@ internal final class ThoughtGraphLayoutEngine: ObservableObject {
         nodeIndex = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
 
         guard !nodes.isEmpty else {
+            reasoningLayouts = []
             layouts = []
             edges = []
             lanes = []
@@ -310,6 +315,17 @@ internal final class ThoughtGraphLayoutEngine: ObservableObject {
         }
 
         // ---- 6. Publish ----
+        // Preserve the draw pass's historical left-to-right order, but filter
+        // and sort only when layout input changes. Retained memory and sort work
+        // are both bounded to the reasoning-node subset.
+        var reasoningSortComparisons = 0
+        reasoningLayouts = layoutResults.filter { layout in
+            nodeIndex[layout.nodeID]?.category == .reasoning
+        }.sorted { lhs, rhs in
+            reasoningSortComparisons += 1
+            return lhs.x < rhs.x
+        }
+        PerfCounter.add("thoughtGraph.reasoningLabelSortComparisons", reasoningSortComparisons)
         layouts = layoutResults
         layoutIndex = Dictionary(layoutResults.map { ($0.nodeID, $0) }, uniquingKeysWith: { _, latest in latest })
         edges = computedEdges

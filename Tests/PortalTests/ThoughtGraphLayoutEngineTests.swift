@@ -145,7 +145,78 @@ internal struct ThoughtGraphLayoutEngineTests {
         #expect(!engine.layouts.isEmpty)
         engine.layout(nodes: [])
         #expect(engine.layouts.isEmpty)
+        #expect(engine.reasoningLayouts.isEmpty)
         #expect(engine.lanes.isEmpty)
         #expect(engine.timeOrigin == nil)
+    }
+
+    @Test("reasoning layouts are cached once in left-to-right visual order")
+    internal func reasoningLayoutsAreCachedInVisualOrder() {
+        let engine = Engine()
+        engine.layout(nodes: [
+            node("late", start: 8, duration: 0, name: "reasoning"),
+            node("tool", start: 2, duration: 1),
+            node("early", start: 1, duration: 0, name: "reasoning"),
+            node("middle", start: 4, duration: 0, name: "reasoning"),
+        ])
+
+        #expect(engine.reasoningLayouts.map(\.nodeID) == ["early", "middle", "late"])
+        for _ in 0..<30 {
+            #expect(engine.reasoningLayouts.map(\.nodeID) == ["early", "middle", "late"])
+        }
+    }
+
+    @Test("same-count node updates remain layout inputs")
+    internal func sameCountNodeUpdatesRemainLayoutInputs() {
+        let live = [node("reasoning", start: 4, duration: nil, name: "reasoning", complete: false)]
+        var settled = live
+        settled[0].isComplete = true
+        settled[0].durationSeconds = 2
+        settled[0].context = "settled label"
+
+        #expect(live != settled)
+    }
+
+    @Test("layout invalidation tracks geometry but ignores display-only telemetry")
+    internal func layoutInputProjectionIsGeometryScoped() {
+        let startedAt = Date(timeIntervalSinceReferenceDate: 5_000)
+        let original = ThoughtGraphNode(
+            id: "agent",
+            name: "agent",
+            context: "initial label",
+            isComplete: false,
+            startedAt: startedAt,
+            agentID: "agent-1",
+            modelName: "model-a",
+            agentThinking: "first chunk"
+        )
+        var telemetryUpdate = original
+        telemetryUpdate.modelName = "model-b"
+        telemetryUpdate.costUSD = 0.25
+        telemetryUpdate.totalTokens = 1_000
+        telemetryUpdate.agentThinking = "second chunk"
+        #expect(original.layoutInput == telemetryUpdate.layoutInput)
+
+        var contentUpdate = telemetryUpdate
+        contentUpdate.context = "updated lane title"
+        #expect(original.layoutInput != contentUpdate.layoutInput)
+
+        var geometryUpdate = telemetryUpdate
+        geometryUpdate.durationSeconds = 2
+        #expect(original.layoutInput != geometryUpdate.layoutInput)
+    }
+
+    @Test("reasoning layout cache refreshes for reordered layout input")
+    internal func reasoningLayoutCacheRefreshesForLayoutInput() {
+        let engine = Engine()
+        var first = node("first", start: 1, duration: 0, name: "reasoning")
+        var second = node("second", start: 2, duration: 0, name: "reasoning")
+        engine.layout(nodes: [first, second])
+        #expect(engine.reasoningLayouts.map(\.nodeID) == ["first", "second"])
+
+        first.startedAt = first.startedAt?.addingTimeInterval(4)
+        second.startedAt = second.startedAt?.addingTimeInterval(-1)
+        engine.layout(nodes: [first, second])
+        #expect(engine.reasoningLayouts.map(\.nodeID) == ["second", "first"])
     }
 }
