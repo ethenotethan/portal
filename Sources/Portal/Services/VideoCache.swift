@@ -14,8 +14,8 @@ import os
 ///
 /// Remove this shim once the server serves inclusive ranges (RFC 7233).
 @MainActor
-final class VideoCache {
-    static let shared = VideoCache()
+internal final class VideoCache {
+    internal static let shared = VideoCache()
 
     private let log = PortalLogger(category: "video")
     private let session: URLSession
@@ -59,7 +59,7 @@ final class VideoCache {
 
     /// Returns a local file URL for `remote`, downloading the full file first if
     /// it isn't already cached. Coalesces concurrent requests for the same URL.
-    func localFile(for remote: URL) async throws -> URL {
+    internal func localFile(for remote: URL) async throws -> URL {
         let destination = localURL(for: remote)
         if FileManager.default.fileExists(atPath: destination.path) {
             log.debug("video cache hit: \(destination.lastPathComponent, privacy: .public)")
