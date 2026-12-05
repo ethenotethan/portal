@@ -1127,7 +1127,7 @@
       ],
       "summary": "A toolbar button on ArtifactCanvasView calls pull on the shared ArtifactStore, the same call the view makes on appearance. The store reaches its gateway through a weak ArtifactGateway handle that has no edge in this graph, replaces its private(set) artifacts map, republishes the sorted IDs so the canvas reconciles layout, and rewrites portal/artifacts.json under Application Support.",
       "title": "Refresh the artifact list",
-      "trigger": "trigger-86901d8d660a"
+      "trigger": "trigger-c3ea65621612"
     },
     {
       "cited_hash": "9b615bb04e0ed5cc0afea5de977fb562231bc9c09af71003e75839e55fe1ce9f",
