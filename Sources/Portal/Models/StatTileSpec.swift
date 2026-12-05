@@ -62,11 +62,16 @@ struct StatTileSpec: Decodable {
 
         init(from decoder: Decoder) throws {
             let c = try decoder.singleValueContainer()
-            if let n = try? c.decode(Double.self) {
-                self = .number(n)
-            } else if let s = try? c.decode(String.self) {
-                self = .text(s)
-            } else {
+            do {
+                self = .number(try c.decode(Double.self))
+                return
+            } catch {
+                // A text value is the other supported wire representation.
+            }
+
+            do {
+                self = .text(try c.decode(String.self))
+            } catch {
                 throw DecodingError.dataCorruptedError(
                     in: c, debugDescription: "value must be a number or a string"
                 )
@@ -113,9 +118,12 @@ struct StatTileSpec: Decodable {
     }
 
     private static func parseUncached(_ json: String) -> StatTileSpec? {
-        guard let data = json.data(using: .utf8),
-              let spec = try? JSONDecoder().decode(StatTileSpec.self, from: data),
-              !spec.tiles.isEmpty else { return nil }
-        return spec
+        guard let data = json.data(using: .utf8) else { return nil }
+        do {
+            let spec = try JSONDecoder().decode(StatTileSpec.self, from: data)
+            return spec.tiles.isEmpty ? nil : spec
+        } catch {
+            return nil
+        }
     }
 }
