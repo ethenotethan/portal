@@ -418,7 +418,11 @@ enum ArtifactMerge {
 
     private static func parse(_ s: String) -> [String: Any]? {
         guard let data = s.data(using: .utf8) else { return nil }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        do {
+            return try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        } catch {
+            return nil
+        }
     }
 }
 
