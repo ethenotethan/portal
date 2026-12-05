@@ -13,15 +13,15 @@ import UIKit
 /// Returns nil when the file can't be meaningfully turned into text here (e.g.
 /// a binary format with no on-device extractor). Callers fall back to uploading
 /// the file and referencing its server path instead.
-enum DocumentTextExtractor {
+internal enum DocumentTextExtractor {
     /// Upper bound on extracted characters embedded inline. Very large docs are
     /// truncated (with a marker) so a single attachment can't blow the context
     /// window or the prompt payload.
-    static let maxInlineCharacters = 200_000
+    internal static let maxInlineCharacters = 200_000
 
     /// Attempt to extract text from the file at `path`. Runs synchronous file
     /// I/O — call off the main actor for large files.
-    static func extractText(path: String, fileExtension: String) -> String? {
+    internal static func extractText(path: String, fileExtension: String) -> String? {
         let ext = fileExtension.lowercased()
         let url = URL(fileURLWithPath: path)
 
@@ -43,7 +43,7 @@ enum DocumentTextExtractor {
 
     /// True when this extension is worth attempting inline extraction for.
     /// (Images are handled by the vision path, not here.)
-    static func isLikelyExtractable(_ fileExtension: String) -> Bool {
+    internal static func isLikelyExtractable(_ fileExtension: String) -> Bool {
         let ext = fileExtension.lowercased()
         let binaryNonText: Set<String> = [
             "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tiff", "heic", "heif",
