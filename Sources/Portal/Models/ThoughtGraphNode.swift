@@ -157,8 +157,13 @@ internal struct ThoughtGraphNode: Identifiable, Codable, Equatable, ToolCallRepr
             #"(?:Writing|Reading|Creating|Editing|Modifying|Updating|Saving|Opening|Processing|{})? ?([/~\.]{1,2}[\w/\-\.]+)"#,
         ]
         for pattern in filePatterns {
-            if let regex = try? NSRegularExpression(pattern: pattern),
-               let match = regex.firstMatch(in: ctx, range: NSRange(ctx.startIndex..<ctx.endIndex, in: ctx)),
+            let regex: NSRegularExpression
+            do {
+                regex = try NSRegularExpression(pattern: pattern)
+            } catch {
+                continue
+            }
+            if let match = regex.firstMatch(in: ctx, range: NSRange(ctx.startIndex..<ctx.endIndex, in: ctx)),
                match.numberOfRanges > 1,
                match.range(at: 1).location != NSNotFound {
                 let path = (ctx as NSString).substring(with: match.range(at: 1))
