@@ -11227,9 +11227,9 @@
       "redundantConformance": 5,
       "redundantProtocol": 1,
       "redundantPublicAccessibility": 4,
-      "unused": 259
+      "unused": 258
     },
-    "total": 424,
+    "total": 423,
     "sites": [
       {
         "file": "Sources/Portal/HermesNativeApp.swift",
@@ -12658,13 +12658,6 @@
         "kind": "var.instance",
         "name": "view",
         "hint": "assignOnlyProperty"
-      },
-      {
-        "file": "Sources/Portal/Utilities/MacScrollViewIntrospection.swift",
-        "line": 7,
-        "kind": "struct",
-        "name": "MacScrollViewIntrospection",
-        "hint": "unused"
       },
       {
         "file": "Sources/Portal/Utilities/MainThreadWatchdog.swift",
