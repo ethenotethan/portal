@@ -94,6 +94,10 @@ internal struct ArtifactFolderTests {
         #expect(index.unfiledCount == 2)
         #expect(index.totalCount == 6)
         #expect(!index.isEmpty)
+        #expect(index.folders.map(\.id) == ["research", "Travel"])
+        #expect(index.names == ["research", "Travel"])
+        #expect(ArtifactFolderIndex(artifacts: [artifact("trip", category: "Travel")]).names == ["Travel"])
+        #expect(index.resolve(.all) == .all)
     }
 
     @Test("No filed artifact means no folders and no strip")
@@ -210,6 +214,25 @@ internal struct ArtifactFolderTests {
         let (store, _) = makeStore([artifact("trip", category: "Travel")])
         store.upsert(id: "trip", kind: "markdown", title: nil, content: "# trip v2")
         #expect(store.artifacts["trip"]?.category == "Travel")
+    }
+
+    @Test("Folder extension keeps dataset toggle field reflection intact")
+    internal func datasetToggleReflection() throws {
+        let source = LivingArtifact(
+            id: "tasks", kind: "dataset", title: "Tasks",
+            content: #"{"key":"id","rows":[{"id":"one","done":false}]}"#,
+            updatedAt: Date(timeIntervalSince1970: 0), updatedBy: "test", rev: 3)
+        let (store, _) = makeStore([source])
+        let action = ArtifactAction(
+            kind: .toggle, field: "done", options: [], bindingID: "",
+            label: "", intentName: "", presentationRole: .normal)
+
+        store.applyAction(artifactID: "tasks", action: action, entryKey: "one")
+
+        let data = try #require(store.artifacts["tasks"]?.content.data(using: .utf8))
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(object["rows"] as? [[String: Any]])
+        #expect(rows.first?["done"] as? Bool == true)
     }
 
     // MARK: - Capability
