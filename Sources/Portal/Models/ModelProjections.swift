@@ -4,12 +4,12 @@ import Foundation
 /// the existing block renderers. The model view stack is "one content body,
 /// N lenses" — each lens reuses a battle-tested renderer by producing the
 /// exact fence body that renderer already parses.
-enum ModelProjections {
+internal enum ModelProjections {
 
     /// Map view: every item with lat+lon across the view's sets becomes a
     /// marker (label = key value, group = set name — the legend explains
     /// which entity set each pin belongs to).
-    static func mapJSON(spec: ModelSpec, view: ModelSpec.View) -> String? {
+    internal static func mapJSON(spec: ModelSpec, view: ModelSpec.View) -> String? {
         var markers: [[String: Any]] = []
         for set in spec.sets(for: view) {
             for item in set.rawItems where (item["_deleted"] as? Bool) != true {
@@ -30,7 +30,7 @@ enum ModelProjections {
 
     /// Graph view: entities as nodes (grouped by set), relations as labeled
     /// edges. Ref → node id is "set/key".
-    static func graphJSON(spec: ModelSpec, view: ModelSpec.View) -> String? {
+    internal static func graphJSON(spec: ModelSpec, view: ModelSpec.View) -> String? {
         let sets = spec.sets(for: view)
         let included = Set(sets.map(\.name))
         let usesTypedSemantics = view.hasExplicitDirection
@@ -78,7 +78,7 @@ enum ModelProjections {
 
     /// Chart view: one series per entity set, points (x: xField, y: yField).
     /// Items lacking either field drop.
-    static func chartJSON(spec: ModelSpec, view: ModelSpec.View) -> String? {
+    internal static func chartJSON(spec: ModelSpec, view: ModelSpec.View) -> String? {
         guard !view.xField.isEmpty, !view.yField.isEmpty else { return nil }
         var series: [[String: Any]] = []
         for set in spec.sets(for: view) {
@@ -99,7 +99,7 @@ enum ModelProjections {
 
     /// Stats view: one tile per declared field (or per numeric field found),
     /// value = sum across the view's sets. Count tile always leads.
-    static func statsJSON(spec: ModelSpec, view: ModelSpec.View) -> String? {
+    internal static func statsJSON(spec: ModelSpec, view: ModelSpec.View) -> String? {
         let sets = spec.sets(for: view)
         let total = sets.reduce(0) { $0 + $1.items.count }
         guard total > 0 else { return nil }
