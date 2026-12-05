@@ -409,7 +409,6 @@
 		6273A2D134A6455595E4A832 /* SessionExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04BDE5BBF7A7F990E84B1F78 /* SessionExporter.swift */; };
 		6277488C7D744C82597B6AF0 /* HermesNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6C645744B05EA678BF49FD4 /* HermesNativeApp.swift */; };
 		62C71BC759A75F3C5BFCE803 /* PerfInstrumentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D06BF1CA78CB6B49DCC278B3 /* PerfInstrumentation.swift */; };
-		62CF6AC1343E16B8C336A152 /* MacScrollViewIntrospection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4AC17A1478C3A7F66917307 /* MacScrollViewIntrospection.swift */; };
 		62D283C09563A677AAEF9208 /* ChatPaneClickMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C3DF7F8EEB090BF926B2A5 /* ChatPaneClickMonitorTests.swift */; };
 		62FE50CA1F12964907FEEA60 /* MessageBubbleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B743F6DCA303C47EB54D6AD /* MessageBubbleView.swift */; };
 		63407150D8C8F7FAB16BB699 /* ArchitectureSystemMapFlowDiagram.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6F98A4C533AB6F557C46A7E /* ArchitectureSystemMapFlowDiagram.swift */; };
@@ -545,7 +544,6 @@
 		83307CA08ACE193FA239AE4C /* CronRevisionTimelineDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B0FAA048805F354745F4AE1 /* CronRevisionTimelineDrawer.swift */; };
 		848246C91A2A1FE7F0CA8CF6 /* ArtifactLinkTrail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 592155852B8090343E78CC2C /* ArtifactLinkTrail.swift */; };
 		8490ECF04A0CD4ACB6C1699A /* CronSessionNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7792D9E2DC57229B4906B037 /* CronSessionNavigation.swift */; };
-		8517CCF61836915A90775BFE /* MacScrollViewIntrospection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4AC17A1478C3A7F66917307 /* MacScrollViewIntrospection.swift */; };
 		852DC61163005B42CEFBC994 /* SessionsDashboardCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5992BF7916A67FEC7BB1AA8B /* SessionsDashboardCanvas.swift */; };
 		859EFDF10EC25C9E35698566 /* RenderMemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 795E88577BB78058311CDC5C /* RenderMemo.swift */; };
 		85B07A7B351BC1AC157E7CBD /* ChartSpecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62AACABE2B686AB37AAD617E /* ChartSpecTests.swift */; };
@@ -1598,7 +1596,6 @@
 		B421E74744B8AA43585A291F /* GatewayClient+CronChangesets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GatewayClient+CronChangesets.swift"; sourceTree = "<group>"; };
 		B428735D67704E5E7156A3CE /* GatewayClientWrapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GatewayClientWrapper.swift; sourceTree = "<group>"; };
 		B45FA6A5C4912C0FFEA65FD1 /* ThemeCodeHighlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeCodeHighlightTests.swift; sourceTree = "<group>"; };
-		B4AC17A1478C3A7F66917307 /* MacScrollViewIntrospection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacScrollViewIntrospection.swift; sourceTree = "<group>"; };
 		B4C6F50238B9687A3FA94381 /* WikiEventsPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiEventsPageView.swift; sourceTree = "<group>"; };
 		B5084DB800931CA454D486AF /* CronCategoryEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CronCategoryEditor.swift; sourceTree = "<group>"; };
 		B52AA27965856DD3FFFCDC76 /* ArtifactKindRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtifactKindRenderer.swift; sourceTree = "<group>"; };
@@ -1857,7 +1854,6 @@
 				CEABB965F0E5A2D57EE42D85 /* JSONObjectParse.swift */,
 				6CC821394FDEEB987EC817F9 /* LiveObjectRegistry.swift */,
 				31AA97E9F0544A37C426EB22 /* MacInputTextField.swift */,
-				B4AC17A1478C3A7F66917307 /* MacScrollViewIntrospection.swift */,
 				CE6C5F726B9CF06D4CEF5672 /* MainThreadWatchdog.swift */,
 				139EF846BE7D5E3C53A27D45 /* PerfCounter.swift */,
 				D06BF1CA78CB6B49DCC278B3 /* PerfInstrumentation.swift */,
@@ -3243,7 +3239,6 @@
 				A4BA420258D03A6E59324F25 /* LongResponseView.swift in Sources */,
 				56B0E5AD2BC3FE10F3154E73 /* MLXMemoryConfig.swift in Sources */,
 				7412EA6C4CB2150A25486971 /* MacInputTextField.swift in Sources */,
-				62CF6AC1343E16B8C336A152 /* MacScrollViewIntrospection.swift in Sources */,
 				74EDCE01C676E73280A5D40F /* MacTopChrome.swift in Sources */,
 				CC7BC4E8EC12EC8ADB311772 /* MainThreadWatchdog.swift in Sources */,
 				B03D10BB6611E6A26BE3E130 /* MaintainerRef.swift in Sources */,
@@ -3920,7 +3915,6 @@
 				E047F0613AD97A741D83BDDD /* MLXMemoryConfig.swift in Sources */,
 				BEFD02ADA3BDD4AA1EF2FAC9 /* MacApp.swift in Sources */,
 				2269B3C44B22BFA652851CA1 /* MacInputTextField.swift in Sources */,
-				8517CCF61836915A90775BFE /* MacScrollViewIntrospection.swift in Sources */,
 				EC362A0D16B723CBB71B43A1 /* MacTopChrome.swift in Sources */,
 				4D1D6DF9B0FF128B0C20DF44 /* MainThreadWatchdog.swift in Sources */,
 				005166159F8DC79E8115A817 /* MaintainerRef.swift in Sources */,
