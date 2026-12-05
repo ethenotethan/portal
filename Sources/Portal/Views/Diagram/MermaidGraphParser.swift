@@ -66,9 +66,19 @@ internal enum MermaidGraphParser {
 
     // MARK: - Flowchart
 
+    /// Compiles a parser-owned pattern, omitting it if Foundation rejects it.
+    /// Patterns are constants, but this parser deliberately remains best-effort.
+    private static func compileRegex(_ pattern: String) -> NSRegularExpression? {
+        do {
+            return try NSRegularExpression(pattern: pattern)
+        } catch {
+            return nil
+        }
+    }
+
     /// Matches edge connectors: -->, ---, -.->, ==>, <-->, -->|label|, --o / --x ends.
-    private static let connectorRegex: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"<?(?:-\.+-*|--+|==+)(?:>|[ox](?=\s|$))?(?:\s*\|[^|]*\|)?"#
+    private static let connectorRegex = compileRegex(
+        #"<?(?:-\.+-*|--+|==+)(?:>|[ox](?=\s|$))?(?:\s*\|[^|]*\|)?"#
     )
 
     /// Inline-label forms ("A -- text --> B") rewritten to plain connectors
@@ -80,7 +90,7 @@ internal enum MermaidGraphParser {
             (#"==\s+[^=>][^>]*?\s+==>"#, "==>")
         ]
         return patterns.compactMap { pattern, template in
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+            guard let regex = compileRegex(pattern) else { return nil }
             return (regex, template)
         }
     }()
