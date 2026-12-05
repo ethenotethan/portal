@@ -32,14 +32,23 @@ internal struct HTMLArtifactIntentBridgeTests {
         }
     }
 
-    @Test("binding IDs are bounded and use stable identifier characters")
+    @Test("binding IDs are non-empty, bounded, and use stable identifier characters")
     internal func validatesBindingIDs() throws {
+        let empty = try #require(URL(string: "hermes-artifact-action://invoke?binding_id=&nonce=test-nonce"))
+        #expect(HTMLArtifactIntentRequest(url: empty, expectedNonce: "test-nonce") == nil)
+
         let spaced = try #require(URL(string: "hermes-artifact-action://invoke?binding_id=start%20issue&nonce=test-nonce"))
         #expect(HTMLArtifactIntentRequest(url: spaced, expectedNonce: "test-nonce") == nil)
 
         let oversized = String(repeating: "a", count: 129)
         let url = try #require(URL(string: "hermes-artifact-action://invoke?binding_id=\(oversized)&nonce=test-nonce"))
         #expect(HTMLArtifactIntentRequest(url: url, expectedNonce: "test-nonce") == nil)
+    }
+
+    @Test("an empty expected nonce cannot authorize a bridge request")
+    internal func rejectsEmptyExpectedNonce() throws {
+        let url = try #require(URL(string: "hermes-artifact-action://invoke?binding_id=start-issue&nonce="))
+        #expect(HTMLArtifactIntentRequest(url: url, expectedNonce: "") == nil)
     }
 
     @Test("entity references accept the byte limit but reject overflow and control characters")
