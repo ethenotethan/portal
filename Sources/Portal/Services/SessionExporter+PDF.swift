@@ -30,7 +30,7 @@ extension SessionExporter {
 
     /// Render a session-export markdown document to PDF data.
     /// Returns nil only if the PDF context cannot be created.
-    static func pdf(markdown: String, title: String) -> Data? {
+    internal static func pdf(markdown: String, title: String) -> Data? {
         let attributed = attributedDocument(from: markdown)
         guard attributed.length > 0 else { return nil }
 
@@ -112,7 +112,7 @@ extension SessionExporter {
     /// paragraphs is resolved via Foundation's markdown parser; code fences
     /// are preserved verbatim. Modest typography by design — the markdown
     /// file remains the canonical artifact.
-    static func attributedDocument(from markdown: String) -> NSAttributedString {
+    internal static func attributedDocument(from markdown: String) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let colorKey = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
         let black = CGColor(gray: 0.1, alpha: 1)
