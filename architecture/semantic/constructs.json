@@ -6458,12 +6458,12 @@
       "summary": "`SRSStore` is a shared singleton that stores one `FlashcardDeck` per JSON file under `portal/srs-decks` in Application Support. `saveDeck` writes atomically on a detached background task. `loadDeck(id:)` and `allDecks()` decode files, with `allDecks()` unsorted. `deleteDeck(id:)` removes a file in the background. Failures are either logged or swallowed."
     },
     {
-      "cited_hash": "a7740712ba8d7d2666e70cd36b4a2ca5483fa190db239d9d230a50d2264c5533",
+      "cited_hash": "23b63def63d9b735856c913cac524c7d12d878b2dc8922deae22c8bdb356ef7e",
       "evidence": [
         {
           "line": 17,
           "path": "Sources/Portal/Services/VideoCache.swift",
-          "text": "final class VideoCache {"
+          "text": "internal final class VideoCache {"
         },
         {
           "line": 47,
@@ -6478,7 +6478,7 @@
         {
           "line": 62,
           "path": "Sources/Portal/Services/VideoCache.swift",
-          "text": "func localFile(for remote: URL) async throws -> URL {"
+          "text": "internal func localFile(for remote: URL) async throws -> URL {"
         },
         {
           "line": 76,
