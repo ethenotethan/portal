@@ -143,8 +143,14 @@ struct ModelSpec {
     // MARK: Parse
 
     static func parse(_ json: String) -> ModelSpec? {
-        guard let data = json.data(using: .utf8),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+        guard let data = json.data(using: .utf8) else { return nil }
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            return nil
+        }
+        guard let obj = parsed as? [String: Any],
               let rawSets = obj["entities"] as? [String: [String: Any]], !rawSets.isEmpty else {
             return nil
         }
