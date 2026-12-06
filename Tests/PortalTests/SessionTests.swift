@@ -37,6 +37,13 @@ internal struct SessionTests {
         #expect(owned.rpcID == "abc123")
     }
 
+    @Test("ownership requires a non-empty gateway ID")
+    internal func ownershipRequiresGatewayID() {
+        #expect(!Session(id: "missing", messageCount: 0).isOwned)
+        #expect(!Session(id: "empty", messageCount: 0, gatewayID: "").isOwned)
+        #expect(Session(id: "owned", messageCount: 0, gatewayID: "abc123").isOwned)
+    }
+
     @Test("missing activity timestamps preserve live versus finished status")
     internal func statusWithoutActivityTimestamps() {
         let live = Session(id: "live", messageCount: 0, isRunning: true)
