@@ -134,9 +134,14 @@ struct NetworkGraphSpec: Decodable {
 
     static func parse(_ json: String) -> NetworkGraphSpec? {
         parseMemo.value(for: json) {
-            guard let data = json.data(using: .utf8),
-                  let spec = try? JSONDecoder().decode(NetworkGraphSpec.self, from: data),
-                  !spec.nodes.isEmpty else { return nil }
+            guard let data = json.data(using: .utf8) else { return nil }
+            let spec: NetworkGraphSpec
+            do {
+                spec = try JSONDecoder().decode(NetworkGraphSpec.self, from: data)
+            } catch {
+                return nil
+            }
+            guard !spec.nodes.isEmpty else { return nil }
             return spec
         }
     }
