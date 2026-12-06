@@ -71,7 +71,7 @@ struct ChatMessage: Identifiable, Codable {
         case usage, status, attachments, userAttachments, graphSnapshot, skills
     }
 
-    public init(from decoder: Decoder) throws {
+    internal init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         role = try container.decode(Role.self, forKey: .role)
@@ -630,7 +630,7 @@ struct FileAttachment: Identifiable, Codable {
         case id, source, mimeType
     }
 
-    public init(from decoder: Decoder) throws {
+    internal init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         self.source = try container.decode(Source.self, forKey: .source)
@@ -656,7 +656,7 @@ struct FileAttachment: Identifiable, Codable {
         return cached ?? false
     }
 
-    public func encode(to encoder: Encoder) throws {
+    internal func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(source, forKey: .source)
