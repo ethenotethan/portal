@@ -12,15 +12,17 @@ enum AxisValue: Hashable, Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
-        if let number = try? container.decode(Double.self) {
-            self = .number(number)
-        } else if let string = try? container.decode(String.self) {
-            self = .label(string)
-        } else {
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "x must be a number or a string"
-            )
+        do {
+            self = .number(try container.decode(Double.self))
+        } catch {
+            do {
+                self = .label(try container.decode(String.self))
+            } catch {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "x must be a number or a string"
+                )
+            }
         }
     }
 
