@@ -167,8 +167,12 @@ final class SubagentGraphIntegrator: ObservableObject {
     private func schedulePublish() {
         guard pendingPublishTask == nil else { return }
         pendingPublishTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard let self, !Task.isCancelled else { return }
+            do {
+                try await Task.sleep(nanoseconds: 250_000_000)
+            } catch {
+                return
+            }
+            guard let self else { return }
             self.pendingPublishTask = nil
             self.publish()
         }

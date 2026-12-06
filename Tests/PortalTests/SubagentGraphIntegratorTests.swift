@@ -129,11 +129,13 @@ internal struct SubagentGraphIntegratorTests {
         #expect(node.context == "summarize the logs")
     }
 
-    @Test("reset clears all runs")
-    internal func resetClears() {
+    @Test("reset clears all runs and cancels a pending thinking publish")
+    internal func resetClears() async throws {
         let integrator = SubagentGraphIntegrator()
         integrator.upsertAgent(payload: spawnPayload(id: "s1"), running: true, delegatingToolID: nil)
+        integrator.appendThinking("pending", subagentID: "s1")
         integrator.reset()
+        try await Task.sleep(nanoseconds: 350_000_000)
         #expect(integrator.agentNodes.isEmpty)
     }
 
