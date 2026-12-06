@@ -72,21 +72,19 @@ enum MaintainerRef: Equatable, Hashable, Identifiable {
     /// preserving order. Returns nil when content isn't a JSON object — the
     /// caller must not offer maintainer editing on markdown artifacts.
     static func write(_ refs: [MaintainerRef], into content: String) -> String? {
-        guard let data = content.data(using: .utf8),
-              var obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            return nil
-        }
+        guard var obj = JSONObjectParse.object(from: content) else { return nil }
         if refs.isEmpty {
             obj.removeValue(forKey: "maintainers")
         } else {
             var seen = Set<String>()
             obj["maintainers"] = refs.map(\.raw).filter { seen.insert($0).inserted }
         }
-        guard JSONSerialization.isValidJSONObject(obj),
-              let out = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]),
-              let json = String(data: out, encoding: .utf8) else {
+        guard JSONSerialization.isValidJSONObject(obj) else { return nil }
+        do {
+            let out = try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
+            return String(data: out, encoding: .utf8)
+        } catch {
             return nil
         }
-        return json
     }
 }
