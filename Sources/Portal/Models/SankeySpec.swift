@@ -54,8 +54,14 @@ struct SankeySpec {
     }
 
     private static func parseUncached(_ json: String) -> SankeySpec? {
-        guard let data = json.data(using: .utf8),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+        guard let data = json.data(using: .utf8) else { return nil }
+        let decoded: Any
+        do {
+            decoded = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            return nil
+        }
+        guard let obj = decoded as? [String: Any],
               let rawLinks = obj["links"] as? [[String: Any]] else { return nil }
 
         let links: [Link] = rawLinks.compactMap { raw in

@@ -379,6 +379,7 @@ struct SankeyTests {
         #expect(spec.nodeOrder == ["Revenue", "Eng", "Salaries"])
         #expect(spec.groupNames == ["income", "expense"])
         #expect(SankeySpec.parse("{\"links\": []}") == nil)
+        #expect(SankeySpec.parse("{\"links\": [") == nil)
     }
 
     @Test("Layout assigns topological columns and proportional spans")
