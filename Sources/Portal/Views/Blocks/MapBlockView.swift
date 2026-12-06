@@ -78,11 +78,21 @@ internal struct MapSpec: Decodable {
     }
 
     private static func parseUncached(_ json: String) -> MapSpec? {
-        guard let data = json.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(MapSpec.self, from: data) else { return nil }
+        guard let data = json.data(using: .utf8) else { return nil }
+        let decoded: MapSpec
+        do {
+            decoded = try JSONDecoder().decode(MapSpec.self, from: data)
+        } catch {
+            return nil
+        }
         // Action declarations + per-marker action-field values ride outside
         // the typed schema; pull them via JSONSerialization.
-        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let obj: [String: Any]?
+        do {
+            obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        } catch {
+            obj = nil
+        }
         let actions = ArtifactAction.parse(obj?["actions"])
         let rawMarkers = (obj?["markers"] as? [[String: Any]]) ?? []
         let typedKeys: Set<String> = ["lat", "lon", "label", "group", "note", "_deleted"]
