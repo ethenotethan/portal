@@ -51,4 +51,9 @@ internal struct QuizResponseTests {
         #expect(questions.count == 1)
         #expect(questions[0].explanation == "Paris is the capital.")
     }
+
+    @Test("malformed JSON is declined")
+    internal func declinesMalformedJSON() {
+        #expect(QuizResponse.extract(from: #"{"questions":[}"#) == nil)
+    }
 }

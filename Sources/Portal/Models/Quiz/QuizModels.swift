@@ -128,33 +128,42 @@ extension QuizResponse {
             guard let data = attempt.data(using: .utf8) else { continue }
 
             // Try strict parse first
-            if let response = try? JSONDecoder().decode(QuizResponse.self, from: data) {
+            do {
+                let response = try JSONDecoder().decode(QuizResponse.self, from: data)
                 return response.questions.map { $0.toQuizQuestion() }
+            } catch {
+                // The lenient JSON shapes below may still describe valid questions.
             }
 
-            // Try lenient parse with JSONSerialization
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let questionsArray = json["questions"] as? [[String: Any]] {
-                return questionsArray.compactMap { dict in
-                    guard let q = dict["q"] as? String,
-                          let options = dict["options"] as? [String],
-                          let correct = dict["correct"] as? String,
-                          let explanation = dict["explanation"] as? String,
-                          options.count == 4 else { return nil }
-                    return QuizQuestion(q: q, options: options, correct: correct, explanation: explanation)
-                }
-            }
+            do {
+                let json = try JSONSerialization.jsonObject(with: data)
 
-            // Try array of questions directly
-            if let questionsArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                return questionsArray.compactMap { dict in
-                    guard let q = dict["q"] as? String,
-                          let options = dict["options"] as? [String],
-                          let correct = dict["correct"] as? String,
-                          let explanation = dict["explanation"] as? String,
-                          options.count == 4 else { return nil }
-                    return QuizQuestion(q: q, options: options, correct: correct, explanation: explanation)
+                // Try lenient object parsing.
+                if let object = json as? [String: Any],
+                   let questionsArray = object["questions"] as? [[String: Any]] {
+                    return questionsArray.compactMap { dict in
+                        guard let q = dict["q"] as? String,
+                              let options = dict["options"] as? [String],
+                              let correct = dict["correct"] as? String,
+                              let explanation = dict["explanation"] as? String,
+                              options.count == 4 else { return nil }
+                        return QuizQuestion(q: q, options: options, correct: correct, explanation: explanation)
+                    }
                 }
+
+                // Try an array of questions directly.
+                if let questionsArray = json as? [[String: Any]] {
+                    return questionsArray.compactMap { dict in
+                        guard let q = dict["q"] as? String,
+                              let options = dict["options"] as? [String],
+                              let correct = dict["correct"] as? String,
+                              let explanation = dict["explanation"] as? String,
+                              options.count == 4 else { return nil }
+                        return QuizQuestion(q: q, options: options, correct: correct, explanation: explanation)
+                    }
+                }
+            } catch {
+                continue
             }
         }
 
