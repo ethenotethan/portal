@@ -72,6 +72,11 @@ struct ChartSpecTests {
         )
         #expect(wrongType.contains("Expected to decode Double"))
         #expect(wrongType.contains("series[0].points[0].y"))
+
+        let invalidAxis = failureMessage(
+            #"{"type":"line","series":[{"points":[{"x":true,"y":1}]}]}"#
+        )
+        #expect(invalidAxis.contains("x must be a number or a string"))
     }
 
     @Test("Chart JSON sniff requires an object with type and series keys")
