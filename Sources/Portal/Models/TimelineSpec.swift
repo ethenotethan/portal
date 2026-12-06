@@ -64,9 +64,17 @@ struct TimelineSpec {
     }
 
     private static func parseUncached(_ json: String) -> TimelineSpec? {
-        guard let data = json.data(using: .utf8),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let rawItems = obj["items"] as? [[String: Any]] else { return nil }
+        guard let data = json.data(using: .utf8) else { return nil }
+        let obj: [String: Any]
+        do {
+            guard let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return nil
+            }
+            obj = decoded
+        } catch {
+            return nil
+        }
+        guard let rawItems = obj["items"] as? [[String: Any]] else { return nil }
 
         let items: [Item] = rawItems.compactMap { raw in
             guard let label = (raw["label"] as? String)?.trimmingCharacters(in: .whitespaces),

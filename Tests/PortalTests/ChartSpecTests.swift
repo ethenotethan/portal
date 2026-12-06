@@ -291,6 +291,7 @@ internal struct TimelineTests {
         #expect(spec.lanes == ["Product", "Eng", "Launch"])
         #expect(spec.groups == ["done"])
         #expect(TimelineSpec.parse("{\"items\": []}") == nil)
+        #expect(TimelineSpec.parse("{\"items\": [") == nil)
     }
 
     @Test("Date range spans min start to max end")
