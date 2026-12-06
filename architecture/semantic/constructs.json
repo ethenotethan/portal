@@ -5486,7 +5486,7 @@
       "summary": "`MarkdownParseCache` is a lock-protected singleton (`shared`) that memoizes `MarkdownParser.parse` output as `[MarkdownBlock]`. It holds a last-input slot (`cachedInput`, `cachedBlocks`) and an LRU `completedCache` keyed by `input.hashValue`, capped at `completedLimit` (96). On a miss, `blocks(for:)` parses the input, inserts the result and evicts the oldest keys."
     },
     {
-      "cited_hash": "735030b83fd2d06d97b792ef0273131bf97480a435003e0123656daa9a3f685d",
+      "cited_hash": "c2f5763b5956b4b8855de052a330746d386cc580b89967599dffaecec8f70e10",
       "evidence": [
         {
           "line": 7,
@@ -5514,9 +5514,9 @@
           "text": "func upsert(_ item: ActivityItem) {"
         },
         {
-          "line": 80,
+          "line": 81,
           "path": "Sources/Portal/Models/ActivityStore.swift",
-          "text": "try? await Task.sleep(nanoseconds: 2_000_000_000)"
+          "text": "try await Task.sleep(nanoseconds: 2_000_000_000)"
         },
         {
           "line": 100,

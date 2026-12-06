@@ -77,8 +77,11 @@ final class ActivityStore {
         dirty = true
         saveTask?.cancel()
         saveTask = Task {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled else { return }
+            do {
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+            } catch {
+                return
+            }
             save()
             dirty = false
         }

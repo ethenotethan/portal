@@ -155,7 +155,7 @@
       "trigger": "trigger-b51184d028d1"
     },
     {
-      "cited_hash": "f631893f515ead21ee86784775ba5ea129c21708391eb2dd96349282632015d7",
+      "cited_hash": "46873215e0048640e6e9a92b174dbc261e2c4e5ac1512e7c44912c49aeb27ca9",
       "evidence": [
         {
           "line": 48,
@@ -173,9 +173,9 @@
           "text": "guard !dirty else { return }"
         },
         {
-          "line": 80,
+          "line": 81,
           "path": "Sources/Portal/Models/ActivityStore.swift",
-          "text": "try? await Task.sleep(nanoseconds: 2_000_000_000)"
+          "text": "try await Task.sleep(nanoseconds: 2_000_000_000)"
         },
         {
           "line": 88,
@@ -380,9 +380,9 @@
               "text": "guard !dirty else { return }"
             },
             {
-              "line": 80,
+              "line": 81,
               "path": "Sources/Portal/Models/ActivityStore.swift",
-              "text": "try? await Task.sleep(nanoseconds: 2_000_000_000)"
+              "text": "try await Task.sleep(nanoseconds: 2_000_000_000)"
             },
             {
               "line": 88,
@@ -390,7 +390,7 @@
               "text": "let items = self.items"
             }
           ],
-          "detail": "`scheduleSave()` returns if `dirty` is already set. Otherwise it marks `dirty`, cancels any prior `saveTask`, and starts a `Task` that sleeps `2_000_000_000` nanoseconds, checks `Task.isCancelled`, then calls `save()` and clears `dirty`.\n\n`save()` snapshots `items`, `storageDir` and `storeFile` before handing off to a detached task.",
+          "detail": "`scheduleSave()` returns if `dirty` is already set. Otherwise it marks `dirty`, cancels any prior `saveTask`, and starts a `Task` that sleeps `2_000_000_000` nanoseconds, returns if the sleep throws (including cancellation), then calls `save()` and clears `dirty`.\n\n`save()` snapshots `items`, `storageDir` and `storeFile` before handing off to a detached task.",
           "from": "store:domain-models:ActivityStore",
           "note": "Any change to items schedules a debounced save two seconds later",
           "relation": "persists-to",
