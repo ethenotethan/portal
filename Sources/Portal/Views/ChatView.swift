@@ -10,6 +10,7 @@ import os
 /// so switching skins changes everything: bubbles, streaming panel, background.
 struct ChatView: View {
     @EnvironmentObject var chatViewModel: ChatViewModel
+    @EnvironmentObject internal var sessionList: SessionListViewModel
     @EnvironmentObject var settings: SettingsViewModel
     @EnvironmentObject var gatewayClientWrapper: GatewayClientWrapper
     @EnvironmentObject var personaManager: PersonaManager
@@ -343,7 +344,7 @@ struct ChatView: View {
         )
         #endif
         .sheet(isPresented: $showGatewayDebug) {
-            GatewayDebugPanelView(client: gatewayClientWrapper.client)
+            GatewayDebugPanelView(client: gatewayClientWrapper.client, sessions: sessionList, chat: chatViewModel)
                 #if os(iOS)
                 .presentationDetents([.large])
                 #else

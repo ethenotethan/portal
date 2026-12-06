@@ -523,6 +523,10 @@ internal struct ContentView: View {
                 sessionList.activeSessionID = nil
             }
         }
+        .sheet(isPresented: $showGatewayDebugSheet) {
+            GatewayDebugPanelView(client: gatewayClientWrapper.client, sessions: sessionList, chat: chatViewModel)
+                .presentationDetents([.large])
+        }
         .sheet(isPresented: $showCronSheet) {
             NavigationStack {
                 CronListView()
@@ -586,7 +590,7 @@ internal struct ContentView: View {
             handleDeepLink(url)
         }
         .sheet(isPresented: $showGatewayDebugSheet) {
-            GatewayDebugPanelView(client: gatewayClientWrapper.client)
+            GatewayDebugPanelView(client: gatewayClientWrapper.client, sessions: sessionList, chat: chatViewModel)
                 .frame(minWidth: 560, minHeight: 620)
         }
         .sheet(isPresented: $showAddGateway) {
