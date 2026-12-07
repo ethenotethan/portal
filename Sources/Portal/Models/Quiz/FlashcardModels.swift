@@ -227,14 +227,17 @@ struct FlashcardResponse: Codable {
             guard let data = attempt.data(using: .utf8) else { continue }
 
             // Try strict Codable parse
-            if let response = try? JSONDecoder().decode(FlashcardResponse.self, from: data) {
+            do {
+                let response = try JSONDecoder().decode(FlashcardResponse.self, from: data)
                 let cards = response.flashcards.map { $0.toFlashcard() }
                 let topic = cards.first?.category ?? "Flashcards"
                 return FlashcardDeck(topic: topic, cards: cards)
+            } catch {
+                // The lenient object parser below intentionally handles partial agent output.
             }
 
             // Try lenient JSONSerialization parse
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            if let json = JSONObjectParse.object(from: attempt),
                let flashcardsArray = json["flashcards"] as? [[String: Any]] {
                 let cards = flashcardsArray.compactMap { dict -> Flashcard? in
                     guard let front = dict["front"] as? String,
