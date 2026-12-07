@@ -3,12 +3,12 @@ import SwiftUI
 /// A macOS-safe alternative to ProgressView that avoids the
 /// "Unable to render flattened version of PlatformViewRepresentableAdaptor<AppKitProgressView>"
 /// diagnostic by using a SwiftUI-native spinner.
-struct PortalProgressView: View {
-    var label: String?
+internal struct PortalProgressView: View {
+    internal var label: String?
 
     @State private var isSpinning = false
 
-    var body: some View {
+    internal var body: some View {
         HStack(spacing: 6) {
             Circle()
                 .trim(from: 0, to: 0.7)
