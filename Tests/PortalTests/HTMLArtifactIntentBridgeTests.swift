@@ -15,6 +15,24 @@ internal struct HTMLArtifactIntentBridgeTests {
         ))
     }
 
+    @Test("an omitted entity defaults empty while a request without query fields is rejected")
+    internal func handlesAbsentOptionalAndRequiredQueryFields() throws {
+        let withoutEntity = try #require(URL(
+            string: "hermes-artifact-action://invoke?binding_id=start-issue&nonce=test-nonce"
+        ))
+        let request = try #require(HTMLArtifactIntentRequest(
+            url: withoutEntity,
+            expectedNonce: "test-nonce"
+        ))
+        #expect(request.entityRef.isEmpty)
+
+        let withoutQuery = try #require(URL(string: "hermes-artifact-action://invoke"))
+        #expect(HTMLArtifactIntentRequest(
+            url: withoutQuery,
+            expectedNonce: "test-nonce"
+        ) == nil)
+    }
+
     @Test("rejects ordinary links, forged capabilities, duplicate fields, and missing bindings")
     internal func rejectsAnythingOutsideContract() throws {
         let urls = [
