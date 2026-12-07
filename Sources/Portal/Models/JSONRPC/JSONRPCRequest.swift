@@ -47,12 +47,12 @@ enum AnyCodable: Codable, @unchecked Sendable, Equatable {
         let container = try decoder.singleValueContainer()
 
         // Order matters: Bool before Int/Double (JSON true/false are not numbers)
-        if let v = try? container.decode(Bool.self) { self = .bool(v); return }
-        if let v = try? container.decode(String.self) { self = .string(v); return }
-        if let v = try? container.decode(Int.self) { self = .int(v); return }
-        if let v = try? container.decode(Double.self) { self = .double(v); return }
-        if let v = try? container.decode([AnyCodable].self) { self = .array(v); return }
-        if let v = try? container.decode([String: AnyCodable].self) { self = .dictionary(v); return }
+        if let v = Self.decodeIfMatching(Bool.self, from: container) { self = .bool(v); return }
+        if let v = Self.decodeIfMatching(String.self, from: container) { self = .string(v); return }
+        if let v = Self.decodeIfMatching(Int.self, from: container) { self = .int(v); return }
+        if let v = Self.decodeIfMatching(Double.self, from: container) { self = .double(v); return }
+        if let v = Self.decodeIfMatching([AnyCodable].self, from: container) { self = .array(v); return }
+        if let v = Self.decodeIfMatching([String: AnyCodable].self, from: container) { self = .dictionary(v); return }
         if container.decodeNil() { self = .null; return }
 
         throw DecodingError.typeMismatch(
@@ -62,6 +62,17 @@ enum AnyCodable: Codable, @unchecked Sendable, Equatable {
                 debugDescription: "Cannot decode AnyCodable value"
             )
         )
+    }
+
+    private static func decodeIfMatching<Value: Decodable>(
+        _ type: Value.Type,
+        from container: SingleValueDecodingContainer
+    ) -> Value? {
+        do {
+            return try container.decode(type)
+        } catch {
+            return nil
+        }
     }
 
     // --- Convenience constructors ---

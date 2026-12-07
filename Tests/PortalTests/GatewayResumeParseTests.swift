@@ -150,6 +150,23 @@ internal struct JSONRPCRequestEncodingTests {
 
 @Suite("JSON-RPC value decoding")
 internal struct AnyCodableDecodingTests {
+    @Test("heterogeneous JSON values retain their concrete cases")
+    internal func heterogeneousValuesRetainCases() throws {
+        let value = try JSONDecoder().decode(
+            AnyCodable.self,
+            from: Data(#"[true,"agent",3,2.5,[null],{"ready":false}]"#.utf8)
+        )
+
+        #expect(value == .array([
+            .bool(true),
+            .string("agent"),
+            .int(3),
+            .double(2.5),
+            .array([.null]),
+            .dictionary(["ready": .bool(false)]),
+        ]))
+    }
+
     @Test("JSON null decodes as the explicit null case")
     internal func nullDecodesExplicitly() throws {
         let value = try JSONDecoder().decode(AnyCodable.self, from: Data("null".utf8))
