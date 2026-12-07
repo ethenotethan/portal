@@ -66,6 +66,13 @@ internal struct DocumentTextExtractorTests {
         #expect(DocumentTextExtractor.extractText(path: path, fileExtension: "txt") == nil)
     }
 
+    @Test("A missing attributed document yields nil rather than crashing")
+    internal func missingAttributedDocumentIsNil() {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("does-not-exist-\(UUID().uuidString).rtf").path
+        #expect(DocumentTextExtractor.extractText(path: path, fileExtension: "rtf") == nil)
+    }
+
     // MARK: - Truncation of oversized documents
 
     @Test("A document over the inline cap is truncated with a marker")
