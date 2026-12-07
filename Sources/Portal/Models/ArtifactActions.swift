@@ -166,10 +166,16 @@ enum ArtifactActionEngine {
         in content: String, kind: String, entryKey: String,
         _ mutate: (inout [String: Any]) -> Void
     ) -> String? {
-        guard let data = content.data(using: .utf8),
-              var obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        guard let data = content.data(using: .utf8) else {
             return nil
         }
+        let decoded: Any
+        do {
+            decoded = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            return nil
+        }
+        guard var obj = decoded as? [String: Any] else { return nil }
 
         // Ensemble model: entryKey is a "set/keyValue" ref; the entry lives
         // at entities[set].items, keyed by that set's declared key field.
@@ -231,12 +237,15 @@ enum ArtifactActionEngine {
     }
 
     private static func serialize(_ obj: [String: Any]) -> String? {
-        guard JSONSerialization.isValidJSONObject(obj),
-              let out = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]),
-              let json = String(data: out, encoding: .utf8) else {
+        guard JSONSerialization.isValidJSONObject(obj) else {
             return nil
         }
-        return json
+        do {
+            let out = try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
+            return String(data: out, encoding: .utf8)
+        } catch {
+            return nil
+        }
     }
 
     private static func normalize(_ s: String) -> String {
