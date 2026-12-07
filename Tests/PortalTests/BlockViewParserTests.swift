@@ -553,13 +553,13 @@ internal struct ArtifactActionTests {
     }
 
     @Test("setField updates map markers by label")
-    internal func setFieldMap() {
+    internal func setFieldMap() throws {
         let content = """
         {"markers": [{"lat": 1.0, "lon": 2.0, "label": "Ekkamai loft"}]}
         """
-        let out = ArtifactActionEngine.setField(
+        let out = try #require(ArtifactActionEngine.setField(
             in: content, kind: "map", entryKey: "Ekkamai loft", field: "reached_out", value: true
-        )!
+        ))
         #expect(out.contains("\"reached_out\":true"))
     }
 
@@ -574,12 +574,12 @@ internal struct ArtifactActionTests {
     }
 
     @Test("markDeleted tombstones; spec parsers hide tombstoned entries")
-    internal func tombstone() {
+    internal func tombstone() throws {
         let content = """
         {"key": "name", "rows": [{"name": "A"}, {"name": "B"}]}
         """
-        let out = ArtifactActionEngine.markDeleted(in: content, kind: "dataset", entryKey: "A")!
-        let spec = DatasetSpec.parse(out)!
+        let out = try #require(ArtifactActionEngine.markDeleted(in: content, kind: "dataset", entryKey: "A"))
+        let spec = try #require(DatasetSpec.parse(out))
         #expect(spec.rows.count == 1)
         #expect(spec.rows[0]["name"] == "B")
 
@@ -587,13 +587,13 @@ internal struct ArtifactActionTests {
         {"markers": [{"lat": 1.0, "lon": 2.0, "label": "gone", "_deleted": true},
                      {"lat": 3.0, "lon": 4.0, "label": "kept"}]}
         """
-        let mapSpec = MapSpec.parse(mapContent)!
+        let mapSpec = try #require(MapSpec.parse(mapContent))
         #expect(mapSpec.markers.count == 1)
         #expect(mapSpec.markers[0].label == "kept")
     }
 
     @Test("Merge carries tombstones — agent re-emitting a deleted row can't resurrect it")
-    internal func tombstoneSurvivesMerge() {
+    internal func tombstoneSurvivesMerge() throws {
         let existing = """
         {"key": "name", "rows": [{"name": "A", "_deleted": true}, {"name": "B"}]}
         """
@@ -601,7 +601,7 @@ internal struct ArtifactActionTests {
         {"key": "name", "rows": [{"name": "A", "note": "found again!"}, {"name": "C"}]}
         """
         let merged = ArtifactMerge.mergeDataset(existing: existing, incoming: incoming)
-        let spec = DatasetSpec.parse(merged)!
+        let spec = try #require(DatasetSpec.parse(merged))
         let names = spec.rows.compactMap { $0["name"] }
         #expect(!names.contains("A"))                       // still dead
         #expect(names.contains("B") && names.contains("C"))
@@ -610,11 +610,11 @@ internal struct ArtifactActionTests {
             existing: existing,
             incoming: "{\"key\": \"name\", \"rows\": [{\"name\": \"A\", \"_deleted\": false}]}"
         )
-        #expect(DatasetSpec.parse(revived)!.rows.contains { $0["name"] == "A" })
+        #expect(try #require(DatasetSpec.parse(revived)).rows.contains { $0["name"] == "A" })
     }
 
     @Test("Map merge carries marker tombstones the same way")
-    internal func mapTombstoneSurvivesMerge() {
+    internal func mapTombstoneSurvivesMerge() throws {
         let existing = """
         {"markers": [{"lat": 1.0, "lon": 2.0, "label": "gone", "_deleted": true}]}
         """
@@ -623,16 +623,16 @@ internal struct ArtifactActionTests {
                      {"lat": 5.0, "lon": 6.0, "label": "new"}]}
         """
         let merged = ArtifactMerge.mergeMap(existing: existing, incoming: incoming)
-        let spec = MapSpec.parse(merged)!
+        let spec = try #require(MapSpec.parse(merged))
         #expect(spec.markers.map(\.label) == ["new"])
     }
 
     @Test("Action-field values ride on map markers via extra")
-    internal func markerExtraFields() {
+    internal func markerExtraFields() throws {
         let content = """
         {"markers": [{"lat": 1.0, "lon": 2.0, "label": "loft", "reached_out": true, "score": 8}]}
         """
-        let spec = MapSpec.parse(content)!
+        let spec = try #require(MapSpec.parse(content))
         #expect(ArtifactAction.isTruthy(spec.markers[0].extra["reached_out"]))
         #expect(spec.markers[0].extra["score"] == "8")
         #expect(spec.markers[0].extra["label"] == nil)      // typed keys excluded
