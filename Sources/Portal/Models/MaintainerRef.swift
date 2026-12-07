@@ -15,14 +15,14 @@ import Foundation
 /// The `type:value` shape leaves room for future maintainer kinds
 /// (`session:`, `workflow:`) without a schema change; an unknown type parses
 /// to `.other` so it round-trips on write but renders generically.
-enum MaintainerRef: Equatable, Hashable, Identifiable {
+internal enum MaintainerRef: Equatable, Hashable, Identifiable {
     case cron(jobID: String)
     case other(type: String, value: String)
 
-    var id: String { raw }
+    internal var id: String { raw }
 
     /// The stored "type:value" string.
-    var raw: String {
+    internal var raw: String {
         switch self {
         case .cron(let jobID): return "cron:\(jobID)"
         case .other(let type, let value): return "\(type):\(value)"
@@ -31,7 +31,7 @@ enum MaintainerRef: Equatable, Hashable, Identifiable {
 
     /// Parse "cron:job_abc". A bare string with no colon is treated as a cron
     /// job id — the common case, and what a human is likeliest to hand-type.
-    init?(_ raw: String) {
+    internal init?(_ raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
         guard let colon = trimmed.firstIndex(of: ":") else {
@@ -53,7 +53,7 @@ enum MaintainerRef: Equatable, Hashable, Identifiable {
 
     /// Extract the top-level `maintainers` array from an artifact content body.
     /// Returns [] for non-JSON content (markdown docs) or a missing key.
-    static func parseList(from content: String) -> [MaintainerRef] {
+    internal static func parseList(from content: String) -> [MaintainerRef] {
         // The perf ratchet counts these: one per distinct artifact content, never
         // one per render (see LivingArtifact.maintainerRefs and the harness).
         PerfCounter.tick("artifact.maintainerParse")
@@ -71,7 +71,7 @@ enum MaintainerRef: Equatable, Hashable, Identifiable {
     /// JSON. An empty list REMOVES the key (keeps clean bodies clean). De-dups
     /// preserving order. Returns nil when content isn't a JSON object — the
     /// caller must not offer maintainer editing on markdown artifacts.
-    static func write(_ refs: [MaintainerRef], into content: String) -> String? {
+    internal static func write(_ refs: [MaintainerRef], into content: String) -> String? {
         guard var obj = JSONObjectParse.object(from: content) else { return nil }
         if refs.isEmpty {
             obj.removeValue(forKey: "maintainers")
