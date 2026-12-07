@@ -91,6 +91,26 @@ internal struct ClientStateSnapshotTests {
         #expect(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o600)
     }
 
+    @Test("a duplicate report cannot replace the first private file")
+    internal func preservesExistingReport() throws {
+        _ = ClientStateSnapshotWriter.defaultRootDirectory()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let report = ClientStateSnapshot.capture(
+            sessions: SessionListViewModel(), chat: ChatViewModel(), gateway: GatewayDebugSnapshot()
+        )
+        let writer = ClientStateSnapshotWriter(rootDirectory: root)
+        let original = try writer.write(report)
+        let originalData = try Data(contentsOf: original)
+
+        #expect(throws: (any Error).self) {
+            _ = try writer.write(report)
+        }
+        #expect(try Data(contentsOf: original) == originalData)
+        let staging = root.appendingPathComponent(".portal-state-\(report.reportID.uuidString).tmp")
+        #expect(!FileManager.default.fileExists(atPath: staging.path))
+    }
+
     @Test("diagnostic capture card renders at desktop and compact widths")
     internal func rendersCaptureCard() throws {
         let sessions = SessionListViewModel()

@@ -4572,7 +4572,7 @@
       "summary": "`ArtifactCanvasView` roots the Artifacts page. It observes `ArtifactStore.shared`, refreshes from the gateway, shows an empty state or a list or canvas selected by `viewMode`, filters the list with persistent folder tabs, and opens a chosen living artifact through `ArtifactExpandedOverlay`."
     },
     {
-      "cited_hash": "a03f84bc95575bf3b209c0875cd460c37af517826b77fc2cfe264fa8b5ebe571",
+      "cited_hash": "96f8b98b448dde821f8e3b8fe3b7d4119f28294ab872c1081c4446b6ab4e142e",
       "evidence": [
         {
           "line": 11,
@@ -4580,7 +4580,7 @@
           "text": "struct ChatView: View {"
         },
         {
-          "line": 45,
+          "line": 46,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "/// `SessionChatCanvas` (its default layout is a single full-width"
         },
@@ -4598,37 +4598,37 @@
       "fields": {
         "entry_triggers": [
           "trigger-047cc395d5c3",
-          "trigger-09b6a70dbcc6",
+          "trigger-a328ad1cf64e",
           "trigger-0ad0279ad91b",
-          "trigger-1f7b2e040a75",
+          "trigger-5cdfaf4439a5",
           "trigger-27b4c21b180c",
-          "trigger-360b6cc16cf7",
+          "trigger-113a19891e6a",
           "trigger-3d44a149cb62",
           "trigger-3ec14251aac9",
           "trigger-62a7062d5d87",
-          "trigger-7d9eaa0d2efb",
-          "trigger-7db28f8aab80",
-          "trigger-8010950daad4",
-          "trigger-83cfb5d460e4",
-          "trigger-8aeb626fff49",
-          "trigger-92850ee37d2c",
-          "trigger-934fbbf529c6",
+          "trigger-fccdb1f7fa05",
+          "trigger-219f0bacd603",
+          "trigger-e3a69dc8838d",
+          "trigger-9a9139367acb",
+          "trigger-80e553a73c7a",
+          "trigger-cb87778872c2",
+          "trigger-c5a0ed1e386e",
           "trigger-982e3e8d3be4",
           "trigger-9a79ee75befc",
           "trigger-9ffcd49f8741",
-          "trigger-bfa2d9f6c6e7",
+          "trigger-3d328cb3a3e0",
           "trigger-c153e2c88893",
           "trigger-c1b98c0d77a1",
           "trigger-cd8bfc7995ee",
-          "trigger-d8636d1d55ee",
-          "trigger-d9af5169d6ad",
+          "trigger-aaf522a5e495",
+          "trigger-d35b0894366b",
           "trigger-e0dbdf31e6d1",
           "trigger-e33b7d607755",
-          "trigger-e3fc9ab04f51",
-          "trigger-e7f1ef884b2a",
-          "trigger-ee5058a3dbce",
-          "trigger-fbb1562c0d29",
-          "trigger-fe9285cd4920"
+          "trigger-bf3f15f6c38b",
+          "trigger-e3c3eb5a4619",
+          "trigger-ce0f7a17fac5",
+          "trigger-73598ed6c97b",
+          "trigger-0fb07679cff3"
         ],
         "owns_state_in": [
           "caller:chat-state:ChatViewModel",

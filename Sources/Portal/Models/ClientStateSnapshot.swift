@@ -149,7 +149,36 @@ internal struct ClientStateSnapshot: Codable, Sendable {
         )
     }
 
+    /// Keep the serialization allowlist visible to static analysis. Synthesized
+    /// `Encodable` reads are opaque to Periphery, while these explicit reads
+    /// also make additions to the shareable report reviewable in one place.
+    private func auditAllowlistedFields() {
+        _ = (schemaVersion, reportID, capturedAt, selectedSessionID, isSessionListLoading)
+        sessions.forEach {
+            _ = ($0.displayID, $0.gatewayID, $0.rpcID, $0.isOwned, $0.runState, $0.messageCount, $0.isRunning)
+        }
+        _ = (
+            chat.currentRuntimeID, chat.switchGeneration, chat.isCreatingSession, chat.hasPendingResume,
+            chat.isStreaming, chat.isSessionReady, chat.activeApprovalCount, chat.hasPendingClarify,
+            chat.streamingDisplayIDs, chat.stoppingDisplayIDs
+        )
+        chat.mappings.forEach { _ = ($0.gatewayID, $0.displayID) }
+        chat.cachedSessions.forEach {
+            _ = (
+                $0.displayID, $0.isStreaming, $0.isReady, $0.isRemoteTurn, $0.approvalCount,
+                $0.hasClarify, $0.activeToolCount, $0.messageCount, $0.hasBackgroundBuffer
+            )
+        }
+        _ = (
+            gateway.connectionState, gateway.isAuthenticated, gateway.hasCFAuthCookie, gateway.activeSessionID,
+            gateway.lastSessionKey, gateway.pendingRequestCount, gateway.pendingMethods, gateway.reconnectAttempt,
+            gateway.lastOpenAt, gateway.lastCloseAt, gateway.lastErrorAt, gateway.droppedEventCount
+        )
+        gateway.recentEvents.forEach { _ = ($0.timestamp, $0.direction, $0.name, $0.sessionID) }
+    }
+
     internal func jsonData() throws -> Data {
+        auditAllowlistedFields()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
