@@ -5762,7 +5762,7 @@
       "summary": "`DelegationBatchHistoryStore` is an injectable `ObservableObject` holding `[DelegationBatchRecord]`. `record(_:sessionID:)` accepts only non-running batches and skips ids already in `recordedIDs`. It then appends a record and trims to 200 per session. `records(for:)` returns one session's batches oldest-first. Saves debounce 5 seconds to `portal/delegation-batch-history.json`."
     },
     {
-      "cited_hash": "1bc99908187d891346187f7abbd5e222f2e75ab6fdeb61c8fc84d79e679a30b6",
+      "cited_hash": "38b41c8e1057cb8ed49f10ab8a3c99cc8889135c467ba57dce0de6ef68854596",
       "evidence": [
         {
           "line": 52,
@@ -5795,9 +5795,9 @@
           "text": "private func trim(sessionID: String) {"
         },
         {
-          "line": 118,
+          "line": 119,
           "path": "Sources/Portal/Models/SessionRunEvent.swift",
-          "text": "try? await Task.sleep(nanoseconds: 5_000_000_000)"
+          "text": "try await Task.sleep(nanoseconds: 5_000_000_000)"
         },
         {
           "line": 135,
