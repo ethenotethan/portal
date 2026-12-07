@@ -115,7 +115,11 @@ final class SessionRunHistoryStore: ObservableObject {
     private func deferSave() {
         guard saveTask == nil else { return }
         saveTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            do {
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+            } catch {
+                return
+            }
             guard !Task.isCancelled else { return }
             performSave()
             saveTask = nil
