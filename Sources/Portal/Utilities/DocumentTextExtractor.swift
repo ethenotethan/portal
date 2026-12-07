@@ -70,18 +70,36 @@ internal enum DocumentTextExtractor {
     }
 
     private static func extractAttributed(url: URL) -> String? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            return nil
+        }
+
+        let attr: NSAttributedString
+        do {
         #if os(macOS)
-        let attr = try? NSAttributedString(data: data, options: [:], documentAttributes: nil)
+            attr = try NSAttributedString(data: data, options: [:], documentAttributes: nil)
         #else
-        let attr = try? NSAttributedString(data: data, options: [:], documentAttributes: nil)
+            attr = try NSAttributedString(data: data, options: [:], documentAttributes: nil)
         #endif
-        let text = attr?.string ?? ""
+        } catch {
+            return nil
+        }
+
+        let text = attr.string
         return text.isEmpty ? nil : text
     }
 
     private static func extractPlainText(url: URL) -> String? {
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            return nil
+        }
+        guard !data.isEmpty else { return nil }
         if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
         if let utf16 = String(data: data, encoding: .utf16) { return utf16 }
         if let latin1 = String(data: data, encoding: .isoLatin1) { return latin1 }
