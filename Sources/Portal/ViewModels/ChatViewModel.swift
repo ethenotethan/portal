@@ -980,6 +980,32 @@ client.eventStream
     /// The session ID currently active in this chat view.
     var currentSessionID: String? { sessionID }
 
+    /// Snapshot routing and in-flight flags without exporting any transcript,
+    /// pending request text, tool arguments, error strings, or draft input.
+    internal func clientDiagnosticState() -> ClientStateSnapshot.Chat {
+        let cached = sessionStates.keys.sorted().compactMap { id -> ClientStateSnapshot.CachedSession? in
+            guard let state = sessionStates[id] else { return nil }
+            return ClientStateSnapshot.CachedSession(
+                displayID: id, isStreaming: state.isStreaming, isReady: state.isSessionReady,
+                isRemoteTurn: state.isRemoteTurn, approvalCount: state.approvalQueue.count,
+                hasClarify: state.pendingClarify != nil, activeToolCount: state.activeToolCalls.count,
+                messageCount: state.messages.count, hasBackgroundBuffer: backgroundTurnBuffers[id] != nil
+            )
+        }
+        return ClientStateSnapshot.Chat(
+            currentRuntimeID: sessionID, switchGeneration: sessionSwitchGeneration,
+            isCreatingSession: isCreatingSession, hasPendingResume: pendingResumeKey != nil,
+            isStreaming: isStreaming, isSessionReady: isSessionReady,
+            activeApprovalCount: approvalQueue.count, hasPendingClarify: pendingClarify != nil,
+            streamingDisplayIDs: streamingSessionIDs.sorted(), stoppingDisplayIDs: stoppingSessions.sorted(),
+            mappings: stableSessionByGatewayID.keys.sorted().compactMap { gatewayID in
+                stableSessionByGatewayID[gatewayID].map {
+                    ClientStateSnapshot.SessionMapping(gatewayID: gatewayID, displayID: $0)
+                }
+            }, cachedSessions: cached
+        )
+    }
+
     /// Reset all in-memory conversation state when switching to a different
     /// gateway. The previous gateway's sessions/messages do not belong to the
     /// new one, so clear everything and force a fresh resume on the new client.

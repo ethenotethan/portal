@@ -1138,37 +1138,37 @@
           "text": "client.eventStream"
         },
         {
-          "line": 2088,
+          "line": 2089,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "@EnvironmentObject var chatViewModel: ChatViewModel"
         },
         {
-          "line": 2092,
+          "line": 2093,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "if let clarify = chatViewModel.pendingClarify {"
         },
         {
-          "line": 2112,
+          "line": 2113,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "Task { await chatViewModel.respondClarify(answer: \"\") }"
         },
         {
-          "line": 2117,
+          "line": 2118,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": ".help(\"Continue without answering\")"
         },
         {
-          "line": 2129,
+          "line": 2130,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": ".disabled(answerText.trimmingCharacters(in: .whitespaces).isEmpty)"
         },
         {
-          "line": 2136,
+          "line": 2137,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "Task { await chatViewModel.respondClarify(answer: choice) }"
         },
         {
-          "line": 2145,
+          "line": 2146,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": ".onDisappear { answerText = \"\" }"
         }
@@ -1322,10 +1322,10 @@
       ],
       "summary": "When the agent pauses with a question, ClarifyBanner shows it with either a free-text field or choice chips. The chosen answer, or an empty string for Skip, goes out as a clarify RPC through GatewayClient to the gateway, and the agent resumes with events arriving on eventStream.",
       "title": "Answer or skip an agent question mid-turn",
-      "trigger": "trigger-e3fc9ab04f51"
+      "trigger": "trigger-bf3f15f6c38b"
     },
     {
-      "cited_hash": "44ff5d7a66e1d38da1976e68c2eaaeebf2cfedbd3457f8cb318a8d81af97d337",
+      "cited_hash": "6cf52ff4f3eabe61bb3c5ac125a444631bac62cee8dc0dfad6df9887f8ba0299",
       "evidence": [
         {
           "line": 41,
@@ -1393,22 +1393,22 @@
           "text": "@EnvironmentObject var chatViewModel: ChatViewModel"
         },
         {
-          "line": 14,
+          "line": 15,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "@EnvironmentObject var gatewayClientWrapper: GatewayClientWrapper"
         },
         {
-          "line": 1378,
+          "line": 1379,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "private var isSendDisabled: Bool {"
         },
         {
-          "line": 1381,
+          "line": 1382,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "return (textEmpty && noAttachments) || chatViewModel.isStreaming"
         },
         {
-          "line": 1388,
+          "line": 1389,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "if !chatViewModel.activeSkills.isEmpty {"
         },
@@ -1652,7 +1652,7 @@
       ],
       "summary": "The composer refuses an empty or already-streaming send, then ChatViewModel issues a prompt RPC through GatewayClient over the WebSocket. Agent output returns as GatewayEvent values on eventStream, which the hub folds into the transcript, saves to ChatHistoryStore, and mirrors into SpawnTreeStore and run history.",
       "title": "Send a prompt and watch the reply stream in",
-      "trigger": "trigger-bfa2d9f6c6e7"
+      "trigger": "trigger-3d328cb3a3e0"
     },
     {
       "cited_hash": "8ead6ebb4d772a2d64129f864d2db401681e4a83beaa8527f1bbb6c02ddc159b",
@@ -1821,7 +1821,7 @@
       "cited_hash": "cb7f40501284c8afc687ea99d5c456e77bc0b60bb14953fea4222fd4961dd772",
       "evidence": [
         {
-          "line": 17,
+          "line": 18,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "@EnvironmentObject var ttsService: TTSService"
         },
@@ -1996,7 +1996,7 @@
       ],
       "summary": "Tapping the mic puts the chat into conversation mode. VoiceConversationCard shows the phase orb and live caption, audio is sent through the voice RPC namespace for transcription, the reply is spoken by TTSService on the system synthesizer, and the avatar state tracks the phase until End is pressed.",
       "title": "Hold a voice conversation turn",
-      "trigger": "trigger-7d9eaa0d2efb"
+      "trigger": "trigger-fccdb1f7fa05"
     },
     {
       "cited_hash": "0f69e2048efea00a62ba1669031130dd9f96eac1992e40a030d22e3d9ba3a918",

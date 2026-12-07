@@ -1,8 +1,17 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 struct GatewayDebugPanelView: View {
     @ObservedObject var client: GatewayClient
+    internal var sessions: SessionListViewModel?
+    internal var chat: ChatViewModel?
     @State private var snapshotVersion = 0
+    @State private var shareableReportURL: URL?
+    @State private var shareableReportText: String?
+    @State private var captureError: String?
+    @State private var isCapturing = false
 
     private var snapshot: GatewayDebugSnapshot { _ = snapshotVersion; return client.snapshotForDebug }
 
@@ -12,6 +21,9 @@ struct GatewayDebugPanelView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let sessions, let chat {
+                        clientStateSection(sessions: sessions, chat: chat)
+                    }
                     connectionSection
                     pendingSection
                     droppedReasonsSection
@@ -22,7 +34,11 @@ struct GatewayDebugPanelView: View {
         }
         .background(Theme.background)
         .foregroundStyle(Theme.primary)
+        #if os(macOS)
         .frame(minWidth: 420, minHeight: 520)
+        #else
+        .frame(maxWidth: .infinity, minHeight: 520)
+        #endif
         .onAppear {
             client.onDebugSnapshotChange = { snapshotVersion &+= 1 }
         }
@@ -46,6 +62,70 @@ struct GatewayDebugPanelView: View {
             statusBadge(snapshot.connectionState)
         }
         .padding(16)
+    }
+
+    internal func clientStateSection(sessions: SessionListViewModel, chat: ChatViewModel) -> some View {
+        debugCard("Shareable Client State") {
+            Text("Captures session IDs, routing, in-flight flags and transport status. No chat messages, drafts, "
+                 + "credentials, URLs or logs. Session IDs are included; review the JSON before sharing.")
+                .font(.caption)
+                .foregroundStyle(Theme.secondary)
+            HStack {
+                Button(isCapturing ? "Capturing…" : "Capture Client State") {
+                    captureClientState(sessions: sessions, chat: chat)
+                }
+                .disabled(isCapturing)
+                .portalButton(size: .small)
+                if let shareableReportURL {
+                    ShareLink(item: shareableReportURL) {
+                        Label("Share Report", systemImage: "square.and.arrow.up")
+                    }
+                    .portalButton(size: .small)
+                    #if os(macOS)
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([shareableReportURL])
+                    }
+                    .portalButton(size: .small)
+                    #endif
+                }
+            }
+            if let captureError {
+                Text("Capture failed: \(captureError)")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            if let shareableReportText {
+                ScrollView(.vertical) {
+                    Text(shareableReportText)
+                        .font(.system(size: 10, design: .monospaced))
+                        .monospaced()
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 190)
+                .accessibilityLabel("Report preview")
+            }
+        }
+    }
+
+    private func captureClientState(sessions: SessionListViewModel, chat: ChatViewModel) {
+        // Read all sources in one main-actor turn; saving needs no working connection.
+        let report = ClientStateSnapshot.capture(sessions: sessions, chat: chat, gateway: client.diagnosticSnapshot())
+        shareableReportURL = nil
+        shareableReportText = nil
+        captureError = nil
+        isCapturing = true
+        Task {
+            do {
+                let writer = ClientStateSnapshotWriter()
+                let url = try await Task.detached(priority: .utility) { try writer.write(report) }.value
+                shareableReportURL = url
+                shareableReportText = String(bytes: try report.jsonData(), encoding: .utf8)
+            } catch {
+                captureError = error.localizedDescription
+            }
+            isCapturing = false
+        }
     }
 
     private var connectionSection: some View {
