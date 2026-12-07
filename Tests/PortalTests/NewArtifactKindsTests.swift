@@ -247,4 +247,12 @@ private struct NewKindActionTests {
         #expect(ArtifactActionEngine.setField(in: content, kind: "checklist",
                                               entryKey: "ghost", field: "done", value: true) == nil)
     }
+
+    @Test("Action mutation rejects values JSON cannot serialize")
+    private func mutationRejectsInvalidJSONValues() {
+        let content = "{\"key\":\"name\",\"rows\":[{\"name\":\"A\"}]}"
+        #expect(ArtifactActionEngine.setField(
+            in: content, kind: "dataset", entryKey: "A", field: "score", value: Double.nan
+        ) == nil)
+    }
 }
