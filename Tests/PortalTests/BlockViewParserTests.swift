@@ -484,7 +484,7 @@ internal struct DatasetKindTests {
         #expect(spec.columns.first == "login")           // key leads derived columns
         #expect(spec.columns.contains("commits"))
         #expect(spec.rows[0]["commits"] == "44")          // numbers stringified
-        #expect(DatasetSpec.parse("{\"rows\": []}") == nil)
+        #expect(DatasetSpec.parse("{\"rows\": []}") == nil && DatasetSpec.parse("{\"rows\": [") == nil)
     }
 
     @Test("App-side dataset merge mirrors the gateway: union by key, incoming wins")
