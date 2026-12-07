@@ -41,4 +41,31 @@ internal struct CronJobTests {
         jobs.insert(refreshed)
         #expect(jobs.count == 1)
     }
+
+    @Test("prompt truncation reflects previews until a full prompt is fetched")
+    internal func promptTruncationState() {
+        func job(preview: String?, prompt: String? = nil) -> CronJob {
+            CronJob(
+                id: "daily-report",
+                name: "Daily report",
+                schedule: "every 24h",
+                nextRunAt: nil,
+                lastRunAt: nil,
+                lastStatus: nil,
+                enabled: true,
+                state: "scheduled",
+                deliver: "local",
+                promptPreview: preview,
+                prompt: prompt,
+                lastError: nil
+            )
+        }
+
+        #expect(!job(preview: nil).isPromptTruncated)
+        #expect(!job(preview: "Build the report").isPromptTruncated)
+        #expect(job(preview: "Build the report...").isPromptTruncated)
+        #expect(job(preview: "Build the report…").isPromptTruncated)
+        #expect(job(preview: "Build the report...", prompt: "Build the report...").isPromptTruncated)
+        #expect(!job(preview: "Build the report...", prompt: "Build the report and publish it").isPromptTruncated)
+    }
 }
