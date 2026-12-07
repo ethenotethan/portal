@@ -29,8 +29,14 @@ internal struct DatasetSpec {
     }
 
     private static func parseUncached(_ json: String) -> DatasetSpec? {
-        guard let data = json.data(using: .utf8),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+        guard let data = json.data(using: .utf8) else { return nil }
+        let object: Any
+        do {
+            object = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            return nil
+        }
+        guard let obj = object as? [String: Any],
               let rawRows = obj["rows"] as? [[String: Any]], !rawRows.isEmpty else { return nil }
 
         let key = (obj["key"] as? String) ?? "id"
