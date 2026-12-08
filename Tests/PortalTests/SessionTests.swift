@@ -427,6 +427,21 @@ internal struct SessionListViewModelTests {
         #expect(vm.runState(for: "runtime") == SessionRunState.toolRunning)
     }
 
+    @Test("clearing run state by runtime ID removes both session aliases")
+    @MainActor
+    internal func clearRunStateByGatewayID() async {
+        let vm = SessionListViewModel()
+        var session = Session(id: "stable", messageCount: 0)
+        session.gatewayID = "runtime"
+        vm.sessions = [session]
+        vm.setRunState(.streaming, for: "runtime")
+
+        vm.setRunState(nil, for: "runtime")
+
+        #expect(vm.sessions.first?.runState == nil)
+        #expect(vm.runState(for: "stable") == nil)
+        #expect(vm.runState(for: "runtime") == nil)
+    }
 
     @Test("local run state overrides gateway stale state")
     @MainActor
