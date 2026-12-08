@@ -391,6 +391,80 @@ internal struct TwoStreamingSessionsTests {
         #expect(vm.isStreaming)
     }
 
+    /// A long session does substantial work after the resume RPC returns:
+    /// local history is decoded off-main, then merged with gateway history.
+    /// The user can select another session during either await. The generation
+    /// checked immediately after the RPC is no longer sufficient at that point;
+    /// the old resume must not publish itself after the newer click.
+    @Test("a long resume that becomes stale during history merge cannot hijack the newer selection")
+    internal func staleResumeDuringHistoryMergeDoesNotHijackSelection() async throws {
+        let backend = LiveSwitchBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+        let sessionA = "long-a-\(UUID().uuidString)"
+        let otherSessions = (1...4).map { "active-\($0)-\(UUID().uuidString)" }
+        let finalSelection = otherSessions[3]
+        backend.runtimeIDBySession[sessionA] = "rt-long-a"
+        backend.historyBySession[sessionA] = [
+            ["role": AnyCodable("user"), "text": AnyCodable("gateway question a")],
+        ]
+
+        // A tool-heavy transcript large enough that the background decode yields
+        // the main actor after the RPC reply and its first generation check.
+        let localHistory = (0..<20_000).map { index in
+            ChatMessage(
+                role: index.isMultiple(of: 2) ? .user : .assistant,
+                content: "session A local history \(index) " + String(repeating: "x", count: 96)
+            )
+        }
+        let store = ChatHistoryStore.shared
+        let historyFile = store.sessionsDirectoryForTesting.appendingPathComponent("\(sessionA).json")
+        let historyLoadGate = ResumeGate()
+        defer {
+            vm.resumeLocalHistoryLoaderForTesting = nil
+            try? FileManager.default.removeItem(at: historyFile)
+        }
+
+        // Keep four other tool turns live so this exercises the owner's normal
+        // five-session workload, not an artificial two-tab edge case.
+        for session in otherSessions {
+            _ = vm.beginSwitchToSession(key: session)
+            vm.receiveGatewayEventForTesting(.messageStart, sessionID: session)
+            vm.receiveGatewayEventForTesting(
+                .toolStart(payload: ToolStartPayload(toolID: "tool-\(session)", name: "Read", context: "file")),
+                sessionID: session
+            )
+        }
+
+        let generation = vm.beginSwitchToSession(key: sessionA)
+        vm.receiveGatewayEventForTesting(.messageStart, sessionID: sessionA)
+        #expect(vm.streamingSessionIDsForTesting.count == 5)
+        // Write only after beginning the switch so its opportunistic local
+        // preview cannot consume the deterministic resume-load gate.
+        try JSONEncoder().encode(localHistory).write(to: historyFile, options: .atomic)
+        _ = store.localSessionIDs()
+        vm.resumeLocalHistoryLoaderForTesting = { sessionID in
+            if sessionID == sessionA { await historyLoadGate.wait() }
+            return await store.loadMessagesBackground(forSession: sessionID)
+        }
+        let resumeA = Task { await vm.resumeSession(key: sessionA, generation: generation) }
+        await historyLoadGate.untilWaiting()
+
+        // The reply is back, but A is still decoding/merging its long history.
+        // The newer selection must remain authoritative.
+        for session in otherSessions {
+            _ = vm.beginSwitchToSession(key: session)
+        }
+        #expect(vm.currentSessionID == finalSelection)
+
+        historyLoadGate.release()
+        #expect(await resumeA.value == false)
+        #expect(vm.currentSessionID == finalSelection)
+        #expect(vm.streamingSessionIDsForTesting.count == 5)
+        #expect(vm.activeToolCalls["tool-\(finalSelection)"]?.name == "Read")
+        #expect(vm.messages.contains { $0.content.contains("session A local history") } == false)
+    }
+
     /// The synchronous half of the same race: the user switched sessions while
     /// the socket was down (that resume silently failed), so on reconnect the
     /// gateway's `activeSessionID` names the PREVIOUS session. Adopting it

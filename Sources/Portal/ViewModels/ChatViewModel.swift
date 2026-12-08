@@ -1053,6 +1053,9 @@ client.eventStream
         handleEvent(event, eventSessionID: sessionID)
     }
 
+    /// Test-only replacement for resume's local-history loader.
+    internal var resumeLocalHistoryLoaderForTesting: ((String) async -> [ChatMessage]?)?
+
     /// Desync local streaming state from the gateway's, the way a mid-turn
     /// reconnect + resume does. No production path sets this in isolation —
     /// that's the point: the wedge only reproduces once the two disagree.
@@ -1604,9 +1607,18 @@ client.eventStream
             // work that blocks the run loop when done inline on @MainActor.
             let rawMessages = result.messages
             let hasLocal = ChatHistoryStore.shared.hasLocalMessages(forSession: key)
-            let localMessages = hasLocal
-                ? await ChatHistoryStore.shared.loadMessagesBackground(forSession: key)
-                : nil
+            let localMessages: [ChatMessage]?
+            if !hasLocal {
+                localMessages = nil
+            } else if let testLoader = resumeLocalHistoryLoaderForTesting {
+                localMessages = await testLoader(key)
+            } else {
+                localMessages = await ChatHistoryStore.shared.loadMessagesBackground(forSession: key)
+            }
+            guard generation == sessionSwitchGeneration else {
+                log.info("ignoring resume for \(key) superseded while loading local history")
+                return false
+            }
             let parsedMessages: [ChatMessage] = await Task.detached(priority: .userInitiated) {
                 var parsed = Self.parseHistoryMessages(rawMessages)
                 if !parsed.isEmpty, let local = localMessages {
@@ -1614,6 +1626,10 @@ client.eventStream
                 }
                 return parsed
             }.value
+            guard generation == sessionSwitchGeneration else {
+                log.info("ignoring resume for \(key) superseded while merging history")
+                return false
+            }
             // The resume RPC is async, so more background tokens can have
             // arrived since `beginSwitchToSession` adopted: fold them in before
             // reading the cache, or they are judged stale and thrown away below.
@@ -1674,7 +1690,12 @@ client.eventStream
                     )
                 }
             } else if cachedBeforeResume == nil, ChatHistoryStore.shared.hasLocalMessages(forSession: key) {
-                if let cachedMessages = await ChatHistoryStore.shared.loadMessagesBackground(forSession: key) {
+                let cachedMessages = await ChatHistoryStore.shared.loadMessagesBackground(forSession: key)
+                guard generation == sessionSwitchGeneration else {
+                    log.info("ignoring resume for \(key) superseded while reloading local history")
+                    return false
+                }
+                if let cachedMessages {
                     sessionStates[key] = SessionRuntimeState(
                         messages: cachedMessages,
                         isStreaming: false,
@@ -1745,6 +1766,10 @@ client.eventStream
             // is on now that model.options can be scoped to it.
             fillModelBadgeIfEmpty()
             await applyEphemeralPrompt(for: result.sessionID, using: client)
+            guard generation == sessionSwitchGeneration else {
+                log.info("resume for \(key) was superseded while applying its prompt")
+                return false
+            }
             needsGatewayResume = false
             return true
         } catch {
