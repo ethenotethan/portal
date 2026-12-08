@@ -228,7 +228,11 @@ final class LeakTracker {
         let box = WeakBox(object)
         let line = line
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            do {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            } catch {
+                return
+            }
             if box.value != nil {
                 perfLog.fault("🔴 LEAK: \(name) still alive \(seconds, format: .fixed(precision: 0))s after expected dealloc (\(String(describing: file)):\(line))")
             }
