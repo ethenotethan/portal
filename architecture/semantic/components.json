@@ -125,10 +125,11 @@
     },
     {
       "id": "chat-state",
-      "summary": "The chat's observable state and its boundary with the stores. Two additions define the seam: the event router passes artifactCommentChanged and forumChanged straight through as store-level concerns — the ForumStore and ArtifactCommentStore subscribe to the event stream on their own, exactly as ArtifactStore and LearningStore already did — and clientDiagnosticState() snapshots routing and in-flight flags for the shareable diagnostics report: the current runtime id, switch generation, creation and resume flags, streaming and stopping display ids, the gateway-to-display session mappings, and one allowlisted record per cached session (streaming, ready, remote turn, queued approvals, pending clarify, active tools, message count, background buffer). The snapshot deliberately excludes transcripts, pending request text, tool arguments, error strings, and draft input; the debug panel that shows it receives the session list and the chat together.",
+      "summary": "The chat's observable state and its boundary with the stores. Two additions define the seam: the event router passes artifactCommentChanged and forumChanged straight through as store-level concerns — the ForumStore and ArtifactCommentStore subscribe to the event stream on their own, exactly as ArtifactStore and LearningStore already did — and clientDiagnosticState() snapshots routing and in-flight flags for the shareable diagnostics report: the current runtime id, switch generation, creation and resume flags, streaming and stopping display ids, the gateway-to-display session mappings, and one allowlisted record per cached session (streaming, ready, remote turn, queued approvals, pending clarify, active tools, message count, background buffer). The snapshot deliberately excludes transcripts, pending request text, tool arguments, error strings, and draft input; the debug panel that shows it receives the session list and the chat together. Resume now defends the selection it was handed: after every asynchronous local-history boundary — the initial background load, the detached merge parse, the cache-miss reload, and the ephemeral-prompt application — it rechecks the session-switch generation it adopted and returns false before a stale continuation can restore an older session's transcript or tool state over the newer visible selection; both local-history reads funnel through one loader with a test-replacement seam (resumeLocalHistoryLoaderForTesting), which is how the regression pins the hijack deterministically — a 20,000-message resume while four other sessions hold active message and tool turns.",
       "responsibilities": [
         "Expose an allowlisted client-state snapshot (clientDiagnosticState) carrying routing and in-flight flags only",
-        "Route store-level gateway events — artifacts, queries, comments, forum, learning, architecture — to the stores that subscribe directly"
+        "Route store-level gateway events — artifacts, queries, comments, forum, learning, architecture — to the stores that subscribe directly",
+        "Revalidate the session-switch generation after each await in resume — local-history load, merge, reload, prompt application — so a superseded continuation returns false instead of overwriting the visible session"
       ],
       "flows": [
         "GatewayDebugPanelView(client:sessions:chat:) reads the snapshot from chat state; the writer saves privately on the device first, and sharing it is a separate user action"
@@ -137,7 +138,7 @@
       "evidence": [
         "Sources/Portal/ViewModels/ChatViewModel.swift"
       ],
-      "source_revision": "784084921ab0de92609535b5cd72a68139f64524",
+      "source_revision": "9f7514e4f67d1fd1d667413ac6b1dd7405cfb71f",
       "model": "hermes-agent/glm-5.2"
     },
     {
