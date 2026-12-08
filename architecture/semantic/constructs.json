@@ -6459,7 +6459,7 @@
       "summary": "`SRSStore` is a shared singleton that stores one `FlashcardDeck` per JSON file under `portal/srs-decks` in Application Support. `saveDeck` writes atomically on a detached background task. `loadDeck(id:)` and `allDecks()` decode files, with `allDecks()` unsorted. `deleteDeck(id:)` removes a file in the background. Failures are either logged or swallowed."
     },
     {
-      "cited_hash": "baa4c0d51375a8209bf7cb0953c907af6e77e0c1272425a9569032ec63af3966",
+      "cited_hash": "c7e0268706371c148506388f5560ea484fea8e92d114648666af165c423b96a4",
       "evidence": [
         {
           "line": 17,
