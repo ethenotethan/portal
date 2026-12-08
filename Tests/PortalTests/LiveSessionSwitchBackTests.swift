@@ -420,6 +420,8 @@ internal final class LiveSwitchBackendSpy: AgentBackend {
     /// Awaited inside `resumeSessionDetailed` before the reply is produced, so
     /// a test can hold a resume in flight while live events keep landing.
     internal var onResume: ((String) async -> Void)?
+    /// Awaited while the resumed session's ephemeral prompt is restored.
+    internal var onSetEphemeralPrompt: ((String) async -> Void)?
     /// Every key resumed, in call order.
     internal private(set) var resumedKeys: [String] = []
 
@@ -459,7 +461,9 @@ internal final class LiveSwitchBackendSpy: AgentBackend {
     internal func respondApproval(sessionID: String, choice: String, all: Bool) async throws {}
     internal func respondClarify(requestID: String, answer: String) async throws {}
     internal func setConfig(key: String, value: String, sessionID: String?) async throws {}
-    internal func setEphemeralPrompt(sessionID: String, prompt: String) async throws {}
+    internal func setEphemeralPrompt(sessionID: String, prompt: String) async throws {
+        await onSetEphemeralPrompt?(sessionID)
+    }
     internal func setSessionSkills(sessionID: String, skillNames: [String]) async throws {}
     internal func uploadFile(data: Data, filename: String, mimeType: String, sessionID: String?) async throws -> String {
         filename

@@ -391,6 +391,165 @@ internal struct TwoStreamingSessionsTests {
         #expect(vm.isStreaming)
     }
 
+    /// A long session does substantial work after the resume RPC returns:
+    /// local history is decoded off-main, then merged with gateway history.
+    /// The user can select another session during either await. The generation
+    /// checked immediately after the RPC is no longer sufficient at that point;
+    /// the old resume must not publish itself after the newer click.
+    @Test("a long resume that becomes stale during history merge cannot hijack the newer selection")
+    internal func staleResumeDuringHistoryMergeDoesNotHijackSelection() async throws {
+        let backend = LiveSwitchBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+        let sessionA = "long-a-\(UUID().uuidString)"
+        let otherSessions = (1...4).map { "active-\($0)-\(UUID().uuidString)" }
+        let finalSelection = otherSessions[3]
+        backend.runtimeIDBySession[sessionA] = "rt-long-a"
+        backend.historyBySession[sessionA] = [
+            ["role": AnyCodable("user"), "text": AnyCodable("gateway question a")],
+        ]
+
+        // A tool-heavy transcript large enough that the background decode yields
+        // the main actor after the RPC reply and its first generation check.
+        let localHistory = (0..<20_000).map { index in
+            ChatMessage(
+                role: index.isMultiple(of: 2) ? .user : .assistant,
+                content: "session A local history \(index) " + String(repeating: "x", count: 96)
+            )
+        }
+        let store = ChatHistoryStore.shared
+        let historyFile = store.sessionsDirectoryForTesting.appendingPathComponent("\(sessionA).json")
+        let historyLoadGate = ResumeGate()
+        defer {
+            vm.resumeLocalHistoryLoaderForTesting = nil
+            try? FileManager.default.removeItem(at: historyFile)
+        }
+
+        // Keep four other tool turns live so this exercises the owner's normal
+        // five-session workload, not an artificial two-tab edge case.
+        for session in otherSessions {
+            _ = vm.beginSwitchToSession(key: session)
+            vm.receiveGatewayEventForTesting(.messageStart, sessionID: session)
+            vm.receiveGatewayEventForTesting(
+                .toolStart(payload: ToolStartPayload(toolID: "tool-\(session)", name: "Read", context: "file")),
+                sessionID: session
+            )
+        }
+
+        let generation = vm.beginSwitchToSession(key: sessionA)
+        vm.receiveGatewayEventForTesting(.messageStart, sessionID: sessionA)
+        #expect(vm.streamingSessionIDsForTesting.count == 5)
+        // Write only after beginning the switch so its opportunistic local
+        // preview cannot consume the deterministic resume-load gate.
+        try JSONEncoder().encode(localHistory).write(to: historyFile, options: .atomic)
+        _ = store.localSessionIDs()
+        vm.resumeLocalHistoryLoaderForTesting = { sessionID in
+            if sessionID == sessionA { await historyLoadGate.wait() }
+            return await store.loadMessagesBackground(forSession: sessionID)
+        }
+        let resumeA = Task { await vm.resumeSession(key: sessionA, generation: generation) }
+        await historyLoadGate.untilWaiting()
+
+        // The reply is back, but A is still decoding/merging its long history.
+        // The newer selection must remain authoritative.
+        for session in otherSessions {
+            _ = vm.beginSwitchToSession(key: session)
+        }
+        #expect(vm.currentSessionID == finalSelection)
+
+        historyLoadGate.release()
+        #expect(await resumeA.value == false)
+        #expect(vm.currentSessionID == finalSelection)
+        #expect(vm.streamingSessionIDsForTesting.count == 5)
+        #expect(vm.activeToolCalls["tool-\(finalSelection)"]?.name == "Read")
+        #expect(vm.messages.contains { $0.content.contains("session A local history") } == false)
+    }
+
+    @Test("a stale resume cannot publish a retried local-history load")
+    internal func staleResumeDuringLocalHistoryRetryDoesNotHijackSelection() async throws {
+        let backend = LiveSwitchBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+        let resumedSession = "retry-\(UUID().uuidString)"
+        let newerSelection = "newer-\(UUID().uuidString)"
+        let store = ChatHistoryStore.shared
+        let historyFile = store.sessionsDirectoryForTesting.appendingPathComponent("\(resumedSession).json")
+        let retryGate = ResumeGate()
+        var loadCount = 0
+        defer {
+            vm.resumeLocalHistoryLoaderForTesting = nil
+            try? FileManager.default.removeItem(at: historyFile)
+        }
+
+        try JSONEncoder().encode([ChatMessage(role: .user, content: "local retry")])
+            .write(to: historyFile, options: .atomic)
+        _ = store.localSessionIDs()
+        vm.resumeLocalHistoryLoaderForTesting = { _ in
+            loadCount += 1
+            guard loadCount > 1 else { return nil }
+            await retryGate.wait()
+            return [ChatMessage(role: .user, content: "local retry")]
+        }
+
+        let resume = Task { await vm.resumeSession(key: resumedSession, generation: 0) }
+        await retryGate.untilWaiting()
+        _ = vm.beginSwitchToSession(key: newerSelection)
+        retryGate.release()
+
+        #expect(await resume.value == false)
+        #expect(vm.currentSessionID == newerSelection)
+        #expect(vm.messages.contains { $0.content == "local retry" } == false)
+    }
+
+    @Test("a local-history retry restores an uncached session")
+    internal func localHistoryRetryRestoresUncachedSession() async throws {
+        let backend = LiveSwitchBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+        let resumedSession = "retry-success-\(UUID().uuidString)"
+        let store = ChatHistoryStore.shared
+        let historyFile = store.sessionsDirectoryForTesting.appendingPathComponent("\(resumedSession).json")
+        var loadCount = 0
+        defer {
+            vm.resumeLocalHistoryLoaderForTesting = nil
+            try? FileManager.default.removeItem(at: historyFile)
+        }
+
+        try JSONEncoder().encode([ChatMessage(role: .user, content: "local retry")])
+            .write(to: historyFile, options: .atomic)
+        _ = store.localSessionIDs()
+        vm.resumeLocalHistoryLoaderForTesting = { _ in
+            loadCount += 1
+            return loadCount == 1 ? nil : [ChatMessage(role: .user, content: "local retry")]
+        }
+
+        #expect(await vm.resumeSession(key: resumedSession, generation: 0))
+        #expect(vm.currentSessionID == resumedSession)
+        #expect(vm.messages.contains { $0.content == "local retry" })
+    }
+
+    @Test("a stale resume cannot finish after restoring its ephemeral prompt")
+    internal func staleResumeDuringPromptRestoreDoesNotHijackSelection() async {
+        let backend = LiveSwitchBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+        let resumedSession = "prompt-\(UUID().uuidString)"
+        let newerSelection = "newer-\(UUID().uuidString)"
+        let promptGate = ResumeGate()
+        backend.onSetEphemeralPrompt = { sessionID in
+            if sessionID == resumedSession { await promptGate.wait() }
+        }
+
+        let generation = vm.beginSwitchToSession(key: resumedSession)
+        let resume = Task { await vm.resumeSession(key: resumedSession, generation: generation) }
+        await promptGate.untilWaiting()
+        _ = vm.beginSwitchToSession(key: newerSelection)
+        promptGate.release()
+
+        #expect(await resume.value == false)
+        #expect(vm.currentSessionID == newerSelection)
+    }
+
     /// The synchronous half of the same race: the user switched sessions while
     /// the socket was down (that resume silently failed), so on reconnect the
     /// gateway's `activeSessionID` names the PREVIOUS session. Adopting it
