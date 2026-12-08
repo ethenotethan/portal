@@ -465,6 +465,91 @@ internal struct TwoStreamingSessionsTests {
         #expect(vm.messages.contains { $0.content.contains("session A local history") } == false)
     }
 
+    @Test("a stale resume cannot publish a retried local-history load")
+    internal func staleResumeDuringLocalHistoryRetryDoesNotHijackSelection() async throws {
+        let backend = LiveSwitchBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+        let resumedSession = "retry-\(UUID().uuidString)"
+        let newerSelection = "newer-\(UUID().uuidString)"
+        let store = ChatHistoryStore.shared
+        let historyFile = store.sessionsDirectoryForTesting.appendingPathComponent("\(resumedSession).json")
+        let retryGate = ResumeGate()
+        var loadCount = 0
+        defer {
+            vm.resumeLocalHistoryLoaderForTesting = nil
+            try? FileManager.default.removeItem(at: historyFile)
+        }
+
+        try JSONEncoder().encode([ChatMessage(role: .user, content: "local retry")])
+            .write(to: historyFile, options: .atomic)
+        _ = store.localSessionIDs()
+        vm.resumeLocalHistoryLoaderForTesting = { _ in
+            loadCount += 1
+            guard loadCount > 1 else { return nil }
+            await retryGate.wait()
+            return [ChatMessage(role: .user, content: "local retry")]
+        }
+
+        let resume = Task { await vm.resumeSession(key: resumedSession, generation: 0) }
+        await retryGate.untilWaiting()
+        _ = vm.beginSwitchToSession(key: newerSelection)
+        retryGate.release()
+
+        #expect(await resume.value == false)
+        #expect(vm.currentSessionID == newerSelection)
+        #expect(vm.messages.contains { $0.content == "local retry" } == false)
+    }
+
+    @Test("a local-history retry restores an uncached session")
+    internal func localHistoryRetryRestoresUncachedSession() async throws {
+        let backend = LiveSwitchBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+        let resumedSession = "retry-success-\(UUID().uuidString)"
+        let store = ChatHistoryStore.shared
+        let historyFile = store.sessionsDirectoryForTesting.appendingPathComponent("\(resumedSession).json")
+        var loadCount = 0
+        defer {
+            vm.resumeLocalHistoryLoaderForTesting = nil
+            try? FileManager.default.removeItem(at: historyFile)
+        }
+
+        try JSONEncoder().encode([ChatMessage(role: .user, content: "local retry")])
+            .write(to: historyFile, options: .atomic)
+        _ = store.localSessionIDs()
+        vm.resumeLocalHistoryLoaderForTesting = { _ in
+            loadCount += 1
+            return loadCount == 1 ? nil : [ChatMessage(role: .user, content: "local retry")]
+        }
+
+        #expect(await vm.resumeSession(key: resumedSession, generation: 0))
+        #expect(vm.currentSessionID == resumedSession)
+        #expect(vm.messages.contains { $0.content == "local retry" })
+    }
+
+    @Test("a stale resume cannot finish after restoring its ephemeral prompt")
+    internal func staleResumeDuringPromptRestoreDoesNotHijackSelection() async {
+        let backend = LiveSwitchBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+        let resumedSession = "prompt-\(UUID().uuidString)"
+        let newerSelection = "newer-\(UUID().uuidString)"
+        let promptGate = ResumeGate()
+        backend.onSetEphemeralPrompt = { sessionID in
+            if sessionID == resumedSession { await promptGate.wait() }
+        }
+
+        let generation = vm.beginSwitchToSession(key: resumedSession)
+        let resume = Task { await vm.resumeSession(key: resumedSession, generation: generation) }
+        await promptGate.untilWaiting()
+        _ = vm.beginSwitchToSession(key: newerSelection)
+        promptGate.release()
+
+        #expect(await resume.value == false)
+        #expect(vm.currentSessionID == newerSelection)
+    }
+
     /// The synchronous half of the same race: the user switched sessions while
     /// the socket was down (that resume silently failed), so on reconnect the
     /// gateway's `activeSessionID` names the PREVIOUS session. Adopting it

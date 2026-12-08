@@ -1607,14 +1607,7 @@ client.eventStream
             // work that blocks the run loop when done inline on @MainActor.
             let rawMessages = result.messages
             let hasLocal = ChatHistoryStore.shared.hasLocalMessages(forSession: key)
-            let localMessages: [ChatMessage]?
-            if !hasLocal {
-                localMessages = nil
-            } else if let testLoader = resumeLocalHistoryLoaderForTesting {
-                localMessages = await testLoader(key)
-            } else {
-                localMessages = await ChatHistoryStore.shared.loadMessagesBackground(forSession: key)
-            }
+            let localMessages = hasLocal ? await loadResumeLocalHistory(for: key) : nil
             guard generation == sessionSwitchGeneration else {
                 log.info("ignoring resume for \(key) superseded while loading local history")
                 return false
@@ -1690,7 +1683,7 @@ client.eventStream
                     )
                 }
             } else if cachedBeforeResume == nil, ChatHistoryStore.shared.hasLocalMessages(forSession: key) {
-                let cachedMessages = await ChatHistoryStore.shared.loadMessagesBackground(forSession: key)
+                let cachedMessages = await loadResumeLocalHistory(for: key)
                 guard generation == sessionSwitchGeneration else {
                     log.info("ignoring resume for \(key) superseded while reloading local history")
                     return false
@@ -1788,6 +1781,13 @@ client.eventStream
             // Best-effort by contract: the session works without the style prompt.
             log.info("ephemeral prompt not applied: \(error.localizedDescription)")
         }
+    }
+
+    private func loadResumeLocalHistory(for key: String) async -> [ChatMessage]? {
+        if let testLoader = resumeLocalHistoryLoaderForTesting {
+            return await testLoader(key)
+        }
+        return await ChatHistoryStore.shared.loadMessagesBackground(forSession: key)
     }
 
     /// The ephemeral prompt every session gets (formatting rules + response
