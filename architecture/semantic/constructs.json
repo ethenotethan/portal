@@ -6459,7 +6459,7 @@
       "summary": "`SRSStore` is a shared singleton that stores one `FlashcardDeck` per JSON file under `portal/srs-decks` in Application Support. `saveDeck` writes atomically on a detached background task. `loadDeck(id:)` and `allDecks()` decode files, with `allDecks()` unsorted. `deleteDeck(id:)` removes a file in the background. Failures are either logged or swallowed."
     },
     {
-      "cited_hash": "23b63def63d9b735856c913cac524c7d12d878b2dc8922deae22c8bdb356ef7e",
+      "cited_hash": "baa4c0d51375a8209bf7cb0953c907af6e77e0c1272425a9569032ec63af3966",
       "evidence": [
         {
           "line": 17,
@@ -6472,22 +6472,22 @@
           "text": "let dir = base.appendingPathComponent(\"hermes-videos\", isDirectory: true)"
         },
         {
-          "line": 56,
+          "line": 60,
           "path": "Sources/Portal/Services/VideoCache.swift",
           "text": "let key = String(UInt64(bitPattern: Int64(remote.absoluteString.hashValue)))"
         },
         {
-          "line": 62,
+          "line": 66,
           "path": "Sources/Portal/Services/VideoCache.swift",
           "text": "internal func localFile(for remote: URL) async throws -> URL {"
         },
         {
-          "line": 76,
+          "line": 80,
           "path": "Sources/Portal/Services/VideoCache.swift",
           "text": "let (tmp, response) = try await session.download(from: remote)"
         },
         {
-          "line": 78,
+          "line": 82,
           "path": "Sources/Portal/Services/VideoCache.swift",
           "text": "throw URLError(.badServerResponse,"
         }
