@@ -134,12 +134,14 @@ final class ChatHistoryStore {
     }
 
     private func listSessionIDsOnDisk() -> [String] {
-        guard let contents = try? fileManager.contentsOfDirectory(at: sessionsDir, includingPropertiesForKeys: nil) else {
+        do {
+            return try fileManager.contentsOfDirectory(at: sessionsDir, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "json" }
+                .map { $0.deletingPathExtension().lastPathComponent }
+        } catch {
+            log.error("Failed to list local session history: \(error)")
             return []
         }
-        return contents
-            .filter { $0.pathExtension == "json" }
-            .map { $0.deletingPathExtension().lastPathComponent }
     }
 
     /// Check if a session has local history on disk without loading it.
