@@ -82,8 +82,14 @@ internal final class VideoCache {
                 throw URLError(.badServerResponse,
                                userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode) downloading video"])
             }
-            // Move into place atomically; replace any partial leftover.
-            try? FileManager.default.removeItem(at: destination)
+            // Move into place atomically; replace any partial leftover. A missing
+            // destination is the normal cache-miss path; every other removal
+            // failure must remain visible to the caller.
+            do {
+                try FileManager.default.removeItem(at: destination)
+            } catch CocoaError.fileNoSuchFile {
+                // Nothing to replace.
+            }
             try FileManager.default.moveItem(at: tmp, to: destination)
             log.debug("video downloaded: \(destination.lastPathComponent, privacy: .public)")
             return destination
