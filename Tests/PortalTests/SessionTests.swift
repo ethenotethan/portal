@@ -155,6 +155,41 @@ internal struct SessionRunEventTests {
             #expect(event.durationLabel == item.label)
         }
     }
+
+    @Test("persisted run events preserve every terminal status and accounting field")
+    internal func codableRoundTrip() throws {
+        let startedAt = Date(timeIntervalSince1970: 1_000)
+        for status in [
+            SessionRunEvent.RunStatus.completed,
+            .failed,
+            .canceled
+        ] {
+            var event = SessionRunEvent(sessionID: "session-1", startedAt: startedAt)
+            event.endedAt = startedAt.addingTimeInterval(30)
+            event.inputTokens = 100
+            event.outputTokens = 25
+            event.totalTokens = 125
+            event.apiCalls = 3
+            event.costUSD = 0.0125
+            event.status = status
+
+            let decoded = try JSONDecoder().decode(
+                SessionRunEvent.self,
+                from: JSONEncoder().encode(event)
+            )
+
+            #expect(decoded.id == event.id)
+            #expect(decoded.sessionID == event.sessionID)
+            #expect(decoded.startedAt == event.startedAt)
+            #expect(decoded.endedAt == event.endedAt)
+            #expect(decoded.inputTokens == event.inputTokens)
+            #expect(decoded.outputTokens == event.outputTokens)
+            #expect(decoded.totalTokens == event.totalTokens)
+            #expect(decoded.apiCalls == event.apiCalls)
+            #expect(decoded.costUSD == event.costUSD)
+            #expect(decoded.status == status)
+        }
+    }
 }
 
 // MARK: - Sessions Filter State Tests
