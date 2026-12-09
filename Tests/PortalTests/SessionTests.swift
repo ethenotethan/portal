@@ -463,13 +463,30 @@ internal struct SessionListViewModelTests {
 @Suite("Session run state")
 internal struct SessionRunStateTests {
 
-    @Test("explicit gateway run states parse common values")
+    @Test("every accepted gateway run-state spelling maps to its canonical state")
     internal func parsesGatewayValues() {
-        #expect(SessionRunState(gatewayValue: "streaming") == .streaming)
-        #expect(SessionRunState(gatewayValue: "tool_running") == .toolRunning)
-        #expect(SessionRunState(gatewayValue: "waiting_for_user") == .waitingForUser)
-        #expect(SessionRunState(gatewayValue: "failed") == .failed)
-        #expect(SessionRunState(gatewayValue: "cancelled") == .canceled)
+        let aliases: [(SessionRunState, [String])] = [
+            (.queued, ["queued", "pending"]),
+            (.streaming, ["streaming", "active", "running", "in_progress"]),
+            (.toolRunning, ["tool_running", "tool", "tool_use", "tool_call", "executing_tool"]),
+            (.waitingForUser, ["waiting", "waiting_for_user", "needs_user", "approval", "clarify"]),
+            (.idle, ["idle", "completed", "complete", "success", "succeeded", "ended"]),
+            (.failed, ["failed", "failure", "error"]),
+            (.canceled, ["canceled", "cancelled", "interrupted"])
+        ]
+
+        for (expected, values) in aliases {
+            for value in values {
+                #expect(SessionRunState(gatewayValue: value) == expected)
+            }
+        }
+    }
+
+    @Test("gateway run-state parsing normalizes case, whitespace, and hyphens")
+    internal func normalizesGatewayValues() {
+        #expect(SessionRunState(gatewayValue: "  IN-PROGRESS\n") == .streaming)
+        #expect(SessionRunState(gatewayValue: " Tool-Use ") == .toolRunning)
+        #expect(SessionRunState(gatewayValue: "WAITING-FOR-USER") == .waitingForUser)
     }
 
     @Test("missing and unrecognized gateway states remain unspecified")
