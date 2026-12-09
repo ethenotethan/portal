@@ -28,12 +28,14 @@ internal struct SessionTests {
         #expect(session.id == "abc")
     }
 
-    @Test("RPC identity prefers the gateway ID and falls back to the stable session ID")
+    @Test("RPC identity prefers a usable gateway ID and falls back to the stable session ID")
     internal func rpcIdentity() {
         let remote = Session(id: "20260829_120000_remote", messageCount: 0)
+        let empty = Session(id: "20260829_120000_empty", messageCount: 0, gatewayID: "")
         let owned = Session(id: "20260829_120000_owned", messageCount: 0, gatewayID: "abc123")
 
         #expect(remote.rpcID == remote.id)
+        #expect(empty.rpcID == empty.id)
         #expect(owned.rpcID == "abc123")
     }
 
