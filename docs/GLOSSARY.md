@@ -67,7 +67,8 @@ in-memory IDs (short hex, from session.create) so RPCs work".
   Note `resumeSession(key:)` takes the **stable** ID despite `key` meaning the
   runtime ID elsewhere.
   Canonical accessor: `Session.rpcID` — the runtime `gatewayID` only when it
-  is non-nil and non-empty (matching `isOwned`); otherwise the stable `id`.
+  is non-nil and non-blank (contains a non-whitespace character, matching
+  `isOwned`); otherwise the stable `id`.
   Bridge: `bindRuntimeSession(displayID:runtimeID:)`.
   → 13 names for 2 concepts. See collisions report §S1.
 
