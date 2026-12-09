@@ -53,6 +53,52 @@ internal struct SessionTests {
         #expect(finished.status == .ended)
     }
 
+    @Test("activity timestamps distinguish active and idle while an end timestamp wins")
+    internal func statusFromActivityTimestamps() {
+        let active = Session(
+            id: "active",
+            messageCount: 0,
+            endedAt: nil,
+            lastActive: Date().addingTimeInterval(120)
+        )
+        let idle = Session(
+            id: "idle",
+            messageCount: 0,
+            endedAt: nil,
+            lastActive: Date().addingTimeInterval(-120)
+        )
+        let ended = Session(
+            id: "ended",
+            messageCount: 0,
+            endedAt: Date(),
+            lastActive: Date().addingTimeInterval(120)
+        )
+
+        #expect(active.status == .active)
+        #expect(idle.status == .idle)
+        #expect(ended.status == .ended)
+    }
+
+    @Test("display run state prefers the gateway state over timestamp fallback")
+    internal func displayRunState() {
+        let active = Session(
+            id: "active",
+            messageCount: 0,
+            lastActive: Date().addingTimeInterval(120)
+        )
+        let idle = Session(id: "idle", messageCount: 0, isRunning: true)
+        let explicit = Session(
+            id: "explicit",
+            messageCount: 0,
+            endedAt: Date(),
+            runState: .waitingForUser
+        )
+
+        #expect(active.displayRunState == .streaming)
+        #expect(idle.displayRunState == .idle)
+        #expect(explicit.displayRunState == .waitingForUser)
+    }
+
     @Test("Session with gateway title")
     internal func gatewayTitle() {
         let session = Session(id: "abc", title: "How to build an app", messageCount: 3)
