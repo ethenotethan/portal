@@ -82,7 +82,7 @@ internal enum SessionHealthAssessor {
 
         if let hangs = latest.hangCount {
             let windowStart = now.addingTimeInterval(-Thresholds.hangWindow)
-            let baseline = samples.last(where: { $0.timestamp < windowStart && $0.hangCount != nil })?.hangCount ?? 0
+            let baseline = samples.last(where: { $0.timestamp <= windowStart && $0.hangCount != nil })?.hangCount ?? 0
             let recent = hangs - baseline
             if recent >= Thresholds.hangsInWindow {
                 findings.append(Finding(

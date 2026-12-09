@@ -117,6 +117,12 @@ internal struct SessionHealthAssessorTests {
         #expect(assess(two).isEmpty)
     }
 
+    @Test("a cumulative hang sample exactly at the window boundary is the baseline")
+    internal func hangsAtWindowBoundary() {
+        let series = [sample(at: 0, hangs: 8), sample(at: 300, hangs: 8)]
+        #expect(assess(series).isEmpty, "old cumulative hangs must not be counted as recent")
+    }
+
     @Test("pending RPC pool: deep for two consecutive samples, not one")
     internal func pendingPool() {
         #expect(assess([sample(at: 0, pending: 3), sample(at: 30, pending: 40)]).isEmpty)
