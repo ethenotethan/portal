@@ -76,6 +76,30 @@ internal struct ClientStateSnapshotTests {
         #expect(report.gateway.droppedEventCount == 2)
     }
 
+    @Test("transport history keeps only the newest bounded allowlisted events")
+    internal func boundsTransportHistory() {
+        let sessions = SessionListViewModel()
+        let chat = ChatViewModel()
+        var gateway = GatewayDebugSnapshot()
+        gateway.recentEvents = (0..<82).map { index in
+            GatewayDebugSnapshot.EventRecord(
+                timestamp: Date(timeIntervalSince1970: TimeInterval(index)),
+                direction: .inbound,
+                name: index == 81 ? "message.complete" : "private.event.\(index)",
+                sessionID: "session-\(index)",
+                detail: "not exported"
+            )
+        }
+
+        let report = ClientStateSnapshot.capture(sessions: sessions, chat: chat, gateway: gateway)
+
+        #expect(report.gateway.recentEvents.count == 80)
+        #expect(report.gateway.recentEvents.first?.sessionID == "session-2")
+        #expect(report.gateway.recentEvents.first?.name == "other")
+        #expect(report.gateway.recentEvents.last?.sessionID == "session-81")
+        #expect(report.gateway.recentEvents.last?.name == "message.complete")
+    }
+
     @Test("writes a local JSON file without contacting the gateway")
     internal func writesOfflineReport() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
