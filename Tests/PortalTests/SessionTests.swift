@@ -417,6 +417,22 @@ internal struct SessionListViewModelTests {
         #expect(vm.sessions.isEmpty)
     }
 
+    @Test("gateway ID mapping immediately binds stable and runtime identities")
+    @MainActor
+    internal func gatewayIDMappingBindsExistingSession() {
+        let databaseID = "database-\(UUID().uuidString)"
+        let gatewayID = "runtime-\(UUID().uuidString)"
+        let vm = SessionListViewModel()
+        vm.sessions = [Session(id: databaseID, messageCount: 0)]
+
+        vm.storeGatewayIDMapping(databaseID: databaseID, gatewayID: gatewayID)
+
+        #expect(vm.gatewayIDForSession(databaseID: databaseID) == gatewayID)
+        #expect(vm.sessions.first?.gatewayID == gatewayID)
+        #expect(vm.sessions.first?.rpcID == gatewayID)
+        #expect(vm.sessions.first?.isOwned == true)
+    }
+
     @Test("titleForSession uses gateway title when no local title")
     @MainActor
     internal func titleFromGateway() async {
