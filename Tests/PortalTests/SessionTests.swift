@@ -508,6 +508,16 @@ internal struct SessionRunStateTests {
         #expect(session.displayRunState == SessionRunState.streaming)
     }
 
+    @Test("displayRunState derives idle from stale activity")
+    internal func derivesIdleFromStaleActivity() {
+        let session = Session(
+            id: "s1",
+            messageCount: 0,
+            lastActive: Date().addingTimeInterval(-61)
+        )
+        #expect(session.displayRunState == SessionRunState.idle)
+    }
+
     @Test("displayRunState derives idle from ended sessions")
     internal func derivesIdleFromEndedSession() {
         let session = Session(id: "s1", messageCount: 0, endedAt: Date())
