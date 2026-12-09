@@ -32,17 +32,20 @@ internal struct SessionTests {
     internal func rpcIdentity() {
         let remote = Session(id: "20260829_120000_remote", messageCount: 0)
         let empty = Session(id: "20260829_120000_empty", messageCount: 0, gatewayID: "")
+        let whitespace = Session(id: "20260829_120000_whitespace", messageCount: 0, gatewayID: " \n\t")
         let owned = Session(id: "20260829_120000_owned", messageCount: 0, gatewayID: "abc123")
 
         #expect(remote.rpcID == remote.id)
         #expect(empty.rpcID == empty.id)
+        #expect(whitespace.rpcID == whitespace.id)
         #expect(owned.rpcID == "abc123")
     }
 
-    @Test("ownership requires a non-empty gateway ID")
+    @Test("ownership requires a non-blank gateway ID")
     internal func ownershipRequiresGatewayID() {
         #expect(!Session(id: "missing", messageCount: 0).isOwned)
         #expect(!Session(id: "empty", messageCount: 0, gatewayID: "").isOwned)
+        #expect(!Session(id: "whitespace", messageCount: 0, gatewayID: " \n\t").isOwned)
         #expect(Session(id: "owned", messageCount: 0, gatewayID: "abc123").isOwned)
     }
 

@@ -86,14 +86,14 @@ struct Session: Identifiable, Equatable, Hashable {
 
     /// Whether this session was created by this app (we have the gateway short hex ID).
     var isOwned: Bool {
-        guard let gid = gatewayID else { return false }
-        return !gid.isEmpty
+        guard let gatewayID else { return false }
+        return gatewayID.contains { !$0.isWhitespace }
     }
 
     /// The ID to use for gateway RPCs (short hex if we own the session,
     /// database ID as fallback — will fail for _sess-based RPCs on other sessions).
     var rpcID: String {
-        guard let gatewayID, !gatewayID.isEmpty else { return id }
+        guard let gatewayID, gatewayID.contains(where: { !$0.isWhitespace }) else { return id }
         return gatewayID
     }
 
