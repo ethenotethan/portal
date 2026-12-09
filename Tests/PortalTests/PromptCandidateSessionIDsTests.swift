@@ -72,6 +72,17 @@ internal final class PromptCandidateSessionIDsTests: XCTestCase {
         )
     }
 
+    internal func testEndedSessionWithStaleLiveStateStillRanksLast() {
+        let sessions = [
+            session("ended-but-stale", runState: .streaming, ended: true),
+            session("unended-idle", runState: .idle),
+        ]
+        XCTAssertEqual(
+            promptCandidateSessionIDs(sessions),
+            ["unended-idle", "ended-but-stale"]
+        )
+    }
+
     internal func testEmptyListYieldsNoCandidates() {
         XCTAssertEqual(promptCandidateSessionIDs([]), [])
     }
