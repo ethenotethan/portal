@@ -93,7 +93,8 @@ struct Session: Identifiable, Equatable, Hashable {
     /// The ID to use for gateway RPCs (short hex if we own the session,
     /// database ID as fallback — will fail for _sess-based RPCs on other sessions).
     var rpcID: String {
-        gatewayID ?? id
+        guard let gatewayID, !gatewayID.isEmpty else { return id }
+        return gatewayID
     }
 
     /// Computed activity status based on `lastActive` and `endedAt`.
