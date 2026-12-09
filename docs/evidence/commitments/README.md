@@ -30,6 +30,9 @@ native hosts, **not** a claimed full-app interactive UI-test traversal.
 4. For transport/durability qualification, run
    `python3 scripts/verify-commitments-e2e.py --gateway-root <backend worktree>
    --python <backend Python> --evidence-dir <new scratch directory>`.
+   This opts in the separate `PortalCommitmentIntegrationTests` package target
+   under `Integration/Commitments`; the default test target contains no disabled
+   live tests, and the skipped-test ratchet remains at zero.
 
 ## Scope and remaining qualification
 

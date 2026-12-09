@@ -7,9 +7,10 @@ import Testing
 @Suite("Commitment live gateway integration")
 @MainActor
 internal struct CommitmentLiveIntegrationTests {
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["COMMITMENT_E2E_PHASE"] != nil))
+    @Test
     internal func durableContractAcrossBackendRestart() async throws {
         let env = ProcessInfo.processInfo.environment
+        let phase = try #require(env["COMMITMENT_E2E_PHASE"])
         let url = try #require(URL(string: env["COMMITMENT_E2E_URL"] ?? "ws://127.0.0.1:18783/v1/ws"))
         let client = GatewayClient(gatewayURL: url, apiKey: "")
         client.onLog = { message, _ in print("COMMITMENT_CLIENT \(message)") }
@@ -23,7 +24,7 @@ internal struct CommitmentLiveIntegrationTests {
             Issue.record("Gateway did not connect within ten seconds")
             return
         }
-        if env["COMMITMENT_E2E_PHASE"] == "prepare" {
+        if phase == "prepare" {
             #expect(try await client.commitmentCapture(sessionID: "commitment-source-a", text: "hello") == nil)
             let item = try #require(try await client.commitmentCapture(sessionID: "commitment-source-a", text: "Build a verified synthetic timer"))
             #expect(item.sourceSessionID == "commitment-source-a")
