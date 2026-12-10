@@ -3,12 +3,13 @@
   "components": [
     {
       "id": "app-shell",
-      "summary": "Root layout and the surfaces that exist before any chat. ContentView decides what the app is for this connection: a member's token reaches the forum and what its owner has shared and nothing else, so isForumOnly swaps the whole layout for memberSurfaces — a Forum / Shared artifacts picker — rather than a stripped-down copy of the owner app, and the gateway answers a member's artifact.list with the shared ones only. For everyone else the Forum mounts behind the negotiated capability (an iOS tab with an unread dot, a macOS toolbar button and overlay whose icon fills when unread), while the chat stays mounted under every surface and is told it is covered through chatPaneIsCovered so its click monitor yields the keyboard to the surface's fields. Forum identity is a saved gateway like any other: a username-and-password sign-in — offered on the first-run screen through the root-level openForumSignIn seam, before any gateway is configured — returns a token kept as that gateway's key under the person's name; signing in again as the same person replaces the stale entry instead of leaving a second one beside it, and signing out forgets the gateway. An invitation link (hermesnative://forum-join) is held as a pendingForumJoin and shown a confirmation naming the host — only continue if someone you trust sent you this link, because that gateway will see what you write there — and only then does Portal dial it. The gateway debug sheet now carries the session list and chat state alongside the client so it can snapshot client diagnostics.",
+      "summary": "Root layout and the surfaces that exist before any chat. ContentView decides what the app is for this connection: a member's token reaches the forum and what its owner has shared and nothing else, so isForumOnly swaps the whole layout for memberSurfaces — a Forum / Shared artifacts picker — rather than a stripped-down copy of the owner app, and the gateway answers a member's artifact.list with the shared ones only. For everyone else the Forum mounts behind the negotiated capability (an iOS tab with an unread dot, a macOS toolbar button and overlay whose icon fills when unread), while the chat stays mounted under every surface and is told it is covered through chatPaneIsCovered so its click monitor yields the keyboard to the surface's fields. Forum identity is a saved gateway like any other: a username-and-password sign-in — offered on the first-run screen through the root-level openForumSignIn seam, before any gateway is configured — returns a token kept as that gateway's key under the person's name; signing in again as the same person replaces the stale entry instead of leaving a second one beside it, and signing out forgets the gateway. An invitation link (hermesnative://forum-join) is held as a pendingForumJoin and shown a confirmation naming the host — only continue if someone you trust sent you this link, because that gateway will see what you write there — and only then does Portal dial it. The gateway debug sheet now carries the session list and chat state alongside the client so it can snapshot client diagnostics. The attention sheet now leads with commitments: a segmented Commitments / Activity picker whose Commitments tab is the durable inbox beside the transient activity log, and because a prompt commitment's source session may no longer be in the paginated sidebar, openCommitmentSource reveals the chat surface and resumes that source's real transcript directly through the chat pipeline's normal switch fence — beginSwitchToSession, resumeSession, bindRuntimeSession — instead of selecting a sidebar row the current page may not hold.",
       "responsibilities": [
         "Adopt a forum sign-in as a saved gateway keyed by the returned token, replacing a stale entry for the same person, and forget it on sign-out",
         "Choose the app's shape per connection: the owner layout, or a member's forum-plus-shared-artifacts surfaces",
         "Hold a forum-join deep link until the reader confirms the gateway it names; never act on one silently",
         "Mount the Forum behind the negotiated capability with unread state, in each platform's navigation idiom",
+        "Resume a prompt commitment's source session through the chat switch fence when the sidebar's current page no longer holds its row",
         "Tell the mounted chat when a covering surface owns the keyboard (chatPaneIsCovered)"
       ],
       "flows": [
@@ -20,7 +21,7 @@
         "Sources/Portal/Views/ContentView.swift",
         "Sources/Portal/Views/OnboardingView.swift"
       ],
-      "source_revision": "784084921ab0de92609535b5cd72a68139f64524",
+      "source_revision": "4fcd9f0cc6b677d0862951e265fa3506e1701528",
       "model": "hermes-agent/glm-5.2"
     },
     {
@@ -220,10 +221,11 @@
     },
     {
       "id": "hermes-services",
-      "summary": "Hermes WebSocket JSON-RPC transport and Hermes Standard HTTP/SSE management APIs. GatewayClient now also speaks the gateway's recorded cron configuration history: cron.changesets (paged, filterable by since/until/job) and cron.changeset_diff (the graphs on either side of one recorded change). Conformance to CronChangesetSource is unconditional and deliberately says nothing about whether a given gateway implements the methods — that is CronChangesetFeed's runtime question, answered from the error the gateway returns. Decoding follows the wiki changesets' tolerant discipline over AnyCodable: every field is optional except id so a gateway need not have shipped the newest field for its history to be readable, a row missing its id is dropped rather than defaulted into existence, an empty parent_digest string is normalized to nil so it cannot chain a change to a revision that does not exist, and a graph that is present but malformed throws rather than decoding to nothing — the two failure shapes lead to different words on screen. Three new gateway features joined the channel with one retry discipline: reads retry across a reconnect (forum lists and pages, comment lists), while writes use a plain call — a blindly re-sent forum post would appear twice, and a re-sent comment add would pin the same note twice. forum.whoami and artifact.comment.list answer nil on -32601 so an old gateway simply hides its surface; artifact.categorize files an artifact and returns the content-less summary the store adopts; artifact.comment.delete treats 4004 (already gone) as the outcome the caller wanted. The forum surface is spoken end to end — whoami, members, account creation and passwords, rename, revoke, logout, channels and their briefs, agent status and setup, message pages, posting with the agent's placeholder reply, and the read-only thread session behind a reply — and no call names an author, because the caller's identity is the socket's.",
+      "summary": "Hermes WebSocket JSON-RPC transport and Hermes Standard HTTP/SSE management APIs. GatewayClient now also speaks the gateway's recorded cron configuration history: cron.changesets (paged, filterable by since/until/job) and cron.changeset_diff (the graphs on either side of one recorded change). Conformance to CronChangesetSource is unconditional and deliberately says nothing about whether a given gateway implements the methods — that is CronChangesetFeed's runtime question, answered from the error the gateway returns. Decoding follows the wiki changesets' tolerant discipline over AnyCodable: every field is optional except id so a gateway need not have shipped the newest field for its history to be readable, a row missing its id is dropped rather than defaulted into existence, an empty parent_digest string is normalized to nil so it cannot chain a change to a revision that does not exist, and a graph that is present but malformed throws rather than decoding to nothing — the two failure shapes lead to different words on screen. Three new gateway features joined the channel with one retry discipline: reads retry across a reconnect (forum lists and pages, comment lists), while writes use a plain call — a blindly re-sent forum post would appear twice, and a re-sent comment add would pin the same note twice. forum.whoami and artifact.comment.list answer nil on -32601 so an old gateway simply hides its surface; artifact.categorize files an artifact and returns the content-less summary the store adopts; artifact.comment.delete treats 4004 (already gone) as the outcome the caller wanted. The forum surface is spoken end to end — whoami, members, account creation and passwords, rename, revoke, logout, channels and their briefs, agent status and setup, message pages, posting with the agent's placeholder reply, and the read-only thread session behind a reply — and no call names an author, because the caller's identity is the socket's. The prompt-commitment adapter shares that same call implementation behind an explicit CommitmentRPCGateway boundary so the unit suite can exercise real envelopes without an open socket: commitments.list, commitments.capture, commitments.update, and commitments.history, with -32601 again answered as nil — an old gateway simply hides the surface — and update carrying the row's revision alongside the changes so a stale edit cannot silently win.",
       "responsibilities": [
         "Decode changeset rows tolerantly: optional fields, dropped rows, nil-normalized parent digests, malformed graphs throwing",
         "Speak cron.changesets and cron.changeset_diff over the gateway JSON-RPC channel",
+        "Speak commitments.list, capture, update, and history through the explicit CommitmentRPCGateway boundary; -32601 answers nil so an old gateway hides the surface",
         "Implement the CronChangesetSource capability protocol unconditionally; per-gateway support is answered at runtime by CronChangesetFeed",
         "Speak forum.* end to end over the JSON-RPC channel, with the caller's identity taken from the socket itself",
         "Speak artifact.comment.* with the read-retry, write-plain discipline; a nil list on -32601 hides the comment controls rather than failing",
@@ -237,10 +239,11 @@
       "open_questions": [],
       "evidence": [
         "Sources/Portal/Services/GatewayClient+ArtifactComments.swift",
+        "Sources/Portal/Services/GatewayClient+Commitments.swift",
         "Sources/Portal/Services/GatewayClient+CronChangesets.swift",
         "Sources/Portal/Services/GatewayClient+Forum.swift"
       ],
-      "source_revision": "784084921ab0de92609535b5cd72a68139f64524",
+      "source_revision": "4fcd9f0cc6b677d0862951e265fa3506e1701528",
       "model": "hermes-agent/glm-5.2"
     },
     {
@@ -274,7 +277,7 @@
     },
     {
       "id": "operations-state",
-      "summary": "Session, cron, activity, feed, skill, settings, gateway-lifecycle, learning, and file-browser state machines. CronGraphViewModel drives the interflow graph simulation: categoryHulls groups cron nodes by top-level folder (folders with two or more jobs), hulled folders are cached in hulledCategoryFolders whenever the published graph changes, displayLabel(forKind:label:) resolves canvas text per node, and a hosts edge is classified as containment — edgeIsContainment(_:), the muted service hue in edgeColor(forType:), and its edgeLegend placement. The commitment surface also lives here: digest is recomputed on graph didSet, both fetch paths funnel through a private adopt(_:) so whichever first notices a rewiring records it in the shared CronGraphRevisionStore, and CronGraphDigest.layoutForm replaces topologySignature for the rebuild-or-not decision so a schedule edit cannot scramble a settled layout. Reviewing a revision is a focus like a selection: reviewedRowID is a String so one selection serves both the observed log and gateway-recorded changesets, closing the drawer clears the review with it, and the diff is held rather than recomputed because the canvas redraws at 30 Hz. CronChangesetFeed keeps the honest account of asking the gateway — unsupported (method-not-found) never collapses into failed, and a failed refresh keeps already-fetched rows rather than silently demoting the drawer to observations.",
+      "summary": "Session, cron, activity, feed, skill, settings, gateway-lifecycle, learning, file-browser, and prompt-commitment state machines. CronGraphViewModel drives the interflow graph simulation: categoryHulls groups cron nodes by top-level folder (folders with two or more jobs), hulled folders are cached in hulledCategoryFolders whenever the published graph changes, displayLabel(forKind:label:) resolves canvas text per node, and a hosts edge is classified as containment — edgeIsContainment(_:), the muted service hue in edgeColor(forType:), and its edgeLegend placement. The commitment surface also lives here: digest is recomputed on graph didSet, both fetch paths funnel through a private adopt(_:) so whichever first notices a rewiring records it in the shared CronGraphRevisionStore, and CronGraphDigest.layoutForm replaces topologySignature for the rebuild-or-not decision so a schedule edit cannot scramble a settled layout. Reviewing a revision is a focus like a selection: reviewedRowID is a String so one selection serves both the observed log and gateway-recorded changesets, closing the drawer clears the review with it, and the diff is held rather than recomputed because the canvas redraws at 30 Hz. CronChangesetFeed keeps the honest account of asking the gateway — unsupported (method-not-found) never collapses into failed, and a failed refresh keeps already-fetched rows rather than silently demoting the drawer to observations. The durable attention inbox is the newest machine here: CommitmentInboxModel holds PromptCommitment rows — a result contract independent of an assistant turn's lifetime — behind a Needs you / Working / Waiting-stalled / Closed / Dropped filter, flags a gateway whose commitments.list answers nil as unsupported rather than failed, serializes edits behind a busy flag so two updates cannot overlap, and a failed refresh keeps the already-fetched rows with the error message preserved across it.",
       "responsibilities": [
         "Cache hulled category folders on graph change so per-frame label drawing avoids walking every node",
         "Classify hosts edges as containment — dashed, arrowless — distinct from reads/writes/feeds dataflow",
@@ -283,6 +286,7 @@
         "Funnel both graph fetch paths through adopt(_:) so the shared revision log cannot grow a hole",
         "Hold the reviewed diff rather than recomputing it per frame, and key review selection by a row id that serves both logs",
         "Own observable state machines for operations surfaces: sessions, cron, activity, feed, skills, settings, gateway lifecycle, learning, and the file browser",
+        "Own the durable prompt-commitment inbox state machine: status-filtered rows, unsupported flagged when the gateway hides the surface, busy-guarded edits, fetched rows kept on failure",
         "Resolve per-node canvas labels: strip the hull's folder when the hull already names it, keep the full name otherwise",
         "State the gateway's answer honestly: recorded, unsupported, or failed — with stale rows kept on failure"
       ],
@@ -294,11 +298,12 @@
       ],
       "open_questions": [],
       "evidence": [
+        "Sources/Portal/ViewModels/CommitmentInboxModel.swift",
         "Sources/Portal/ViewModels/CronGraphViewModel.swift",
         "Sources/Portal/ViewModels/CronGraphViewModel+ReviewHighlight.swift",
         "Sources/Portal/ViewModels/CronChangesetFeed.swift"
       ],
-      "source_revision": "aa89c2b1a409c68d9b8b162ac556b047444aa146",
+      "source_revision": "4fcd9f0cc6b677d0862951e265fa3506e1701528",
       "model": "hermes-agent/glm-5.2"
     },
     {
