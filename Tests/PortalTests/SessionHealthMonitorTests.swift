@@ -394,6 +394,26 @@ internal struct SessionHealthMonitorTests {
         #expect(recorder.isEmpty, "healthy: no bundle")
     }
 
+    @Test("long sessions retain only the newest bounded health samples")
+    internal func sampleHistoryIsBounded() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let clock = Clock()
+        let recorder = Recorder()
+        let monitor = makeMonitor(root: root, clock: clock, recorder: recorder)
+
+        for _ in 0...SessionHealthMonitor.maxSamples {
+            await monitor.tick()
+            clock.advance(1)
+        }
+
+        let samples = monitor.recentSamples()
+        #expect(samples.count == SessionHealthMonitor.maxSamples)
+        #expect(samples.first?.timestamp == epoch.addingTimeInterval(1))
+        #expect(samples.last?.timestamp == epoch.addingTimeInterval(Double(SessionHealthMonitor.maxSamples)))
+        #expect(recorder.isEmpty)
+    }
+
     @Test("findings write one bundle, then respect the rate limit until the interval passes")
     internal func degradedWritesAndRateLimits() async throws {
         let root = try temporaryRoot()
