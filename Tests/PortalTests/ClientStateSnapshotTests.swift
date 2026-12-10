@@ -76,6 +76,18 @@ internal struct ClientStateSnapshotTests {
         #expect(report.gateway.droppedEventCount == 2)
     }
 
+    @Test("unknown connection states are redacted from shareable diagnostics")
+    internal func redactsUnknownConnectionState() {
+        let sessions = SessionListViewModel()
+        let chat = ChatViewModel()
+        var gateway = GatewayDebugSnapshot()
+        gateway.connectionState = "PRIVATE TRANSIENT STATE"
+
+        let report = ClientStateSnapshot.capture(sessions: sessions, chat: chat, gateway: gateway)
+
+        #expect(report.gateway.connectionState == "unknown")
+    }
+
     @Test("transport history keeps only the newest bounded allowlisted events")
     internal func boundsTransportHistory() {
         let sessions = SessionListViewModel()
