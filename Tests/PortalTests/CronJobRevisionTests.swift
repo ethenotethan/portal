@@ -153,6 +153,7 @@ internal struct CronJobRevisionDecodingTests {
         #expect(CronDefinitionChange.displayText(AnyCodable("")) == "—")
         #expect(CronDefinitionChange.displayText(AnyCodable(false)) == "no")
         #expect(CronDefinitionChange.displayText(AnyCodable(3)) == "3")
+        #expect(CronDefinitionChange.displayText(AnyCodable(2.5)) == "2.5")
         #expect(CronDefinitionChange.displayText(.array([])) == "—")
         #expect(CronDefinitionChange.displayText(.dictionary(["b": AnyCodable("2"), "a": AnyCodable("1")])) == "a: 1, b: 2")
     }
