@@ -361,6 +361,35 @@ internal struct SessionsFilterStateTests {
             session("empty")
         ]).map(\.id) == ["large", "small", "empty"])
     }
+
+    @Test("saved presets survive reload, restore every filter, and can be deleted")
+    internal func persistsAppliesAndDeletesPreset() throws {
+        let defaults = UserDefaults.standard
+        let presetsKey = "sessionsDashboardFilterPresets.v1"
+        defaults.removeObject(forKey: presetsKey)
+        defer { defaults.removeObject(forKey: presetsKey) }
+
+        let cutoff = Date(timeIntervalSince1970: 1_000)
+        let state = SessionsFilterState()
+        state.filterStatus = .live
+        state.filterSource = "Native"
+        state.timeWindow = .since(cutoff)
+        state.searchText = "tool call"
+        state.saveCurrentPreset(name: "Active native work")
+
+        let reloaded = SessionsFilterState()
+        let preset = try #require(reloaded.savedPresets.first)
+        #expect(preset.name == "Active native work")
+
+        reloaded.applyPreset(preset)
+        #expect(reloaded.filterStatus == .live)
+        #expect(reloaded.filterSource == "Native")
+        #expect(reloaded.timeWindow == .since(cutoff))
+        #expect(reloaded.searchText == "tool call")
+
+        reloaded.deletePreset(id: preset.id)
+        #expect(SessionsFilterState().savedPresets.isEmpty)
+    }
 }
 
 // MARK: - SessionListViewModel Tests
