@@ -28,6 +28,52 @@ internal struct TwoStreamingSessionsTests {
         return vm.messages.last { $0.role == .assistant }?.content
     }
 
+    @Test("gateway worker runs stay attached to their originating turn")
+    internal func attachedWorkerRuns() throws {
+        let vm = ChatViewModel()
+        let parent = vm.createLocalTestSession(id: "parent-\(UUID())")
+        let other = "other-\(UUID())"
+        func worker(_ type: String, _ json: String, on sessionID: String) throws {
+            let payload = try JSONDecoder().decode(AnyCodable.self, from: Data(json.utf8))
+            vm.applyTestEvent(.from(type: type, payload: payload), sessionID: sessionID)
+        }
+        vm.applyTestEvent(.messageStart, sessionID: parent)
+        try worker("subagent.spawn_requested", #"{"subagent_id":"w1","goal":"Check signing"}"#, on: parent)
+        #expect(vm.messages.last?.attachedRuns.first?.status == .queued)
+        try worker("subagent.start", #"{"subagent_id":"w1","child_session_id":"child-db","model":"worker-model"}"#, on: parent)
+        try worker("subagent.start", #"{"goal":"Identity missing"}"#, on: parent)
+        vm.applyTestEvent(.messageStart, sessionID: other)
+        try worker("subagent.complete", #"{"subagent_id":"w1","status":"failed","summary":"Other session"}"#, on: other)
+        #expect(vm.messages.last?.attachedRuns.first?.status == .running)
+        try worker("subagent.tool", #"{"subagent_id":"w1","tool_name":"read_file","tool_preview":"Signing notes"}"#, on: parent)
+        try worker("subagent.complete", #"""
+        {"subagent_id":"w1","status":"interrupted","summary":"Worker was interrupted",
+         "output_tail":[{"tool":"read_file","preview":"No signing identity","is_error":true}]}
+        """#, on: parent)
+        try worker("subagent.start", #"{"subagent_id":"w1","goal":"Stale start"}"#, on: parent)
+        vm.applyTestEvent(complete("Parent answer"), sessionID: parent)
+        let message = try #require(vm.messages.last)
+        let run = try #require(message.attachedRuns.first)
+        #expect(message.attachedRuns.count == 1)
+        #expect(message.content == "Parent answer")
+        #expect(run.status == .interrupted)
+        #expect(run.childSessionID == "child-db")
+        #expect(run.goal == "Check signing")
+        #expect(run.summary == "Worker was interrupted")
+        #expect(run.activity.first?.preview == "Signing notes")
+        #expect(run.outputTail.first?.isError == true)
+        vm.applyTestEvent(.messageStart, sessionID: parent)
+        try worker("subagent.complete", #"{"subagent_id":"w1","status":"completed","summary":"Late result"}"#, on: parent)
+        #expect(vm.messages.last?.attachedRuns.isEmpty == true)
+        #expect(vm.messages.first { $0.id == message.id }?.attachedRuns == [run])
+
+        let restored = try JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(message))
+        let matchingHistory = [ChatMessage(role: .assistant, content: "Parent answer")]
+        let otherHistory = [ChatMessage(role: .assistant, content: "Different answer")]
+        #expect(ChatViewModel.mergeHistory(gateway: matchingHistory, local: [restored]).first?.attachedRuns == [run])
+        #expect(ChatViewModel.mergeHistory(gateway: otherHistory, local: [restored]).first?.attachedRuns.isEmpty == true)
+    }
+
     /// Both turns run; the user clicks A → B → A → B. After every switch the
     /// visible transcript is that session's, with everything it streamed so far.
     @Test("switching between two live sessions shows each one's own streaming transcript")

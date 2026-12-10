@@ -1,113 +1,161 @@
 import SwiftUI
 
-/// Commitments sit beside transient activity, not inside a run's completion log.
-internal struct CommitmentAttentionView: View {
-    @EnvironmentObject private var wrapper: GatewayClientWrapper
-    @ObservedObject internal var viewModel: ActivityInboxViewModel
-    internal var onOpenSession: ((String) -> Void)?
-    @State private var showActivity = false
-
-    internal var body: some View {
-        VStack(spacing: 0) {
-            Picker("Inbox", selection: $showActivity) {
-                Text("Commitments").tag(false)
-                Text("Activity").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .padding()
-            if showActivity {
-                ActivityInboxView(viewModel: viewModel, onOpenSession: onOpenSession)
-            } else {
-                CommitmentInboxView(gateway: wrapper.client, onOpenSession: onOpenSession)
-            }
-        }
-    }
-}
-
 internal struct CommitmentInboxView: View {
     internal let gateway: any CommitmentGateway
+    @Binding internal var filter: PromptCommitment.Status?
+    internal let hasThread: (String) -> Bool
+    internal let onOpen: (PromptCommitment) -> Void
     @StateObject private var model = CommitmentInboxModel()
-    @State private var filter = PromptCommitment.Status.needsYou
     @State private var selected: PromptCommitment?
-    internal var onOpenSession: ((String) -> Void)?
+    @State private var loaded = false
 
     internal var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("The result, not the last reply.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                #if os(macOS)
-                HStack(spacing: 8) {
-                    ForEach(PromptCommitment.Status.allCases, id: \.self) { status in
-                        Button { filter = status } label: {
-                            Text(status.label).font(.callout)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(filter == status ? Color.accentColor.opacity(0.25) : Color.clear,
-                                            in: Capsule())
-                        }.buttonStyle(.plain)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        chip(nil)
+                        ForEach(PromptCommitment.Status.allCases, id: \.self) { chip($0) }
                     }
                 }
+                .scrollIndicators(.hidden)
                 .accessibilityIdentifier("commitmentStatusFilter")
-                #else
-                Picker("Attention", selection: $filter) {
-                    ForEach(PromptCommitment.Status.allCases, id: \.self) { status in
-                        Text(status.label).tag(status)
-                    }
-                }
-                .accessibilityIdentifier("commitmentStatusFilter")
-                #endif
-                if model.unsupported {
+                if !loaded {
+                    ProgressView("Loading commitments…").frame(maxWidth: .infinity, minHeight: 160)
+                } else if model.unsupported {
                     ContentUnavailableView("Commitments unavailable", systemImage: "tray",
-                                           description: Text("This gateway does not yet support durable commitments. Chat still works."))
-                } else {
-                    commitmentList
+                                           description: Text("The connected gateway does not support commitments."))
                 }
                 if let error = model.error {
                     Text(error).foregroundStyle(.red).font(.callout).textSelection(.enabled)
+                } else if loaded && !model.unsupported {
+                    commitmentList
                 }
             }
-            .padding()
-            .navigationTitle("Commitments")
-            .toolbar {
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+            .padding(24)
+            .frame(maxWidth: 860)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .task(id: ObjectIdentifier(gateway)) {
+            loaded = false
+            await model.connect(gateway)
+            guard !Task.isCancelled else { return }
+            loaded = true
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                await model.refresh()
             }
-            .task(id: ObjectIdentifier(gateway)) {
-                await model.connect(gateway)
-                // Poll only while this surface is visible; due reminders are durable.
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
-                    await model.refresh()
-                }
-            }
-            .sheet(item: $selected) { item in
-                CommitmentEditor(model: model, item: item, onOpenSession: onOpenSession)
-            }
+        }
+        .sheet(item: $selected) { item in
+            CommitmentEditor(model: model, item: item, onOpen: { onOpen(item) }, hasThread: hasThread(item.sourceSessionID))
         }
     }
 
-    private var commitmentList: some View {
-        List {
-            let rows = model.items.filter { $0.status == filter }
-            if rows.isEmpty {
-                Text("Nothing \(filter.label.lowercased())").foregroundStyle(.secondary)
+    private var header: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "flag.checkered")
+                .font(.title2.weight(.semibold)).foregroundStyle(Theme.accent)
+                .frame(width: 50, height: 50)
+                .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Commitments").font(.largeTitle.bold())
+                Text("The outcomes you and Hermes are tracking.")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
-            ForEach(rows) { item in
-                Button {
-                    selected = item
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(item.desiredResult).font(.headline).foregroundStyle(.primary)
-                        Text("\(item.nextActor) · \(item.nextAction)").font(.subheadline).foregroundStyle(.secondary)
-                        if let due = item.revisitAt {
-                            Text(Date(timeIntervalSince1970: due), style: .relative).font(.caption)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-                .accessibilityIdentifier("commitmentRow-\(item.id)")
+            Spacer(minLength: 0)
+            Button { Task { await model.refresh() } } label: {
+                Image(systemName: "arrow.clockwise").padding(8)
             }
+            .buttonStyle(.plain).accessibilityLabel("Refresh commitments")
         }
-        .listStyle(.plain)
+    }
+
+    private func chip(_ status: PromptCommitment.Status?) -> some View {
+        let active = filter == status
+        let count = status.map { value in model.items.count { $0.status == value } } ?? model.items.count
+        return Button { filter = status } label: {
+            HStack(spacing: 6) {
+                Text(status?.label ?? "All commitments").fontWeight(active ? .semibold : .regular)
+                Text("\(count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .font(.callout).padding(.horizontal, 11).padding(.vertical, 8)
+            .background(active ? Theme.accent.opacity(0.19) : Theme.surface, in: Capsule())
+            .overlay { Capsule().strokeBorder(active ? Theme.accent.opacity(0.7) : Theme.border, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("commitmentFilter-\(status?.rawValue ?? "all")")
+    }
+
+    private var commitmentList: some View {
+        let rows = model.items.filter { filter == nil || $0.status == filter }.sorted {
+            let lhs = PromptCommitment.Status.allCases.firstIndex(of: $0.status) ?? 0
+            let rhs = PromptCommitment.Status.allCases.firstIndex(of: $1.status) ?? 0
+            return lhs == rhs ? $0.updatedAt > $1.updatedAt : lhs < rhs
+        }
+        return LazyVStack(spacing: 10) {
+            if rows.isEmpty {
+                ContentUnavailableView("No commitments here", systemImage: "tray",
+                                       description: Text("Try another filter to see what Hermes is tracking."))
+            }
+            ForEach(rows) { item in row(item) }
+        }
+    }
+
+    private func row(_ item: PromptCommitment) -> some View {
+        let thread = hasThread(item.sourceSessionID)
+        return HStack(spacing: 4) {
+            Button { onOpen(item) } label: {
+                HStack(alignment: .center, spacing: 14) {
+                    Image(systemName: icon(item.status))
+                        .font(.body.weight(.medium)).foregroundStyle(tint(item.status))
+                        .frame(width: 40, height: 40)
+                        .background(tint(item.status).opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(item.status.label.uppercased()).font(.caption2.bold()).tracking(0.8)
+                            .foregroundStyle(tint(item.status))
+                        Text(item.desiredResult).font(.headline).foregroundStyle(.primary)
+                        Text("\(item.nextActor) · \(item.nextAction)")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        Label(thread ? "Open thread" : "Open original conversation", systemImage: "bubble.left")
+                            .font(.caption).foregroundStyle(Theme.accent)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("commitmentRow-\(item.id)")
+            Button { selected = item } label: { Image(systemName: "ellipsis").padding(10) }
+                .buttonStyle(.plain).accessibilityLabel("Edit commitment").padding(.trailing, 6)
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 15))
+        .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Theme.border, lineWidth: 1).allowsHitTesting(false) }
+    }
+
+    private func icon(_ status: PromptCommitment.Status) -> String {
+        switch status {
+        case .needsYou: "hand.raised"
+        case .working: "arrow.trianglehead.clockwise"
+        case .waiting: "clock"
+        case .stalled: "exclamationmark.triangle"
+        case .closed: "checkmark.circle"
+        case .dropped: "minus.circle"
+        }
+    }
+
+    private func tint(_ status: PromptCommitment.Status) -> Color {
+        switch status {
+        case .needsYou: .orange
+        case .working: Theme.accent
+        case .waiting: .cyan
+        case .stalled: .red
+        case .closed: .green
+        case .dropped: .secondary
+        }
     }
 }
 
@@ -115,7 +163,8 @@ private struct CommitmentEditor: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: CommitmentInboxModel
     @State var item: PromptCommitment
-    var onOpenSession: ((String) -> Void)?
+    let onOpen: () -> Void
+    let hasThread: Bool
 
     var body: some View {
         NavigationStack {
@@ -146,9 +195,9 @@ private struct CommitmentEditor: View {
                             set: { item.revisitAt = $0.timeIntervalSince1970 }
                         ))
                     }
-                    Button("Resume source conversation", systemImage: "arrow.turn.up.left") {
+                    Button(hasThread ? "Open thread" : "Open original conversation", systemImage: "arrow.turn.up.left") {
                         dismiss()
-                        onOpenSession?(item.sourceSessionID)
+                        onOpen()
                     }
                     .accessibilityIdentifier("commitmentResume")
                     Button("Snooze one day") {
@@ -160,7 +209,6 @@ private struct CommitmentEditor: View {
                         item.status = .dropped
                         save()
                     }
-                    Text("Source: \(item.sourceSessionID)").font(.caption).textSelection(.enabled)
                 }
                 if let error = model.error { Text(error).foregroundStyle(.red) }
             }

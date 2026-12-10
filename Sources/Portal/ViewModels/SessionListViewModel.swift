@@ -466,10 +466,10 @@ final class SessionListViewModel: ObservableObject {
     /// Register a session created by this app (short hex ID from session.create).
     /// Adds it to the list immediately with `gatewayID` set so it appears in "My Sessions",
     /// then fires an async task to discover the database-format ID via `session.title`.
-    func registerOwnedSession(shortHexID: String) {
+    internal func registerOwnedSession(shortHexID: String, select: Bool = true) {
         // Don't add if already present
         guard !sessions.contains(where: { $0.id == shortHexID || $0.gatewayID == shortHexID }) else {
-            activeSessionID = shortHexID
+            if select { activeSessionID = shortHexID }
             return
         }
         var session = Session(id: shortHexID, messageCount: 0)
@@ -478,7 +478,7 @@ final class SessionListViewModel: ObservableObject {
         session.lastActive = Date()
         localRunStates[shortHexID] = .queued
         sessions.append(session)
-        activeSessionID = shortHexID
+        if select { activeSessionID = shortHexID }
 
         // Async: discover the database-format ID via session.title and store the mapping.
         // Retries up to 3 times because the agent may still be initializing.
@@ -487,6 +487,7 @@ final class SessionListViewModel: ObservableObject {
             for attempt in 0..<3 {
                 do {
                     let result = try await client.sessionTitle(sessionID: shortHexID)
+                    guard self.gatewayClient === client else { return }
                     if let dbID = result.sessionKey, !dbID.isEmpty, dbID != shortHexID {
                         // If the database-format ID already exists (from a concurrent
                         // refreshSessions), remove the short-hex "owned unmapped" entry

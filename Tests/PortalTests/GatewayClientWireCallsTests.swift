@@ -38,6 +38,16 @@ internal struct GatewayClientWireCallsTests {
         await expectNotConnected { _ = try await client.architectureHistory(service: "arch:portal") }
     }
 
+    @Test("busy reply receipts distinguish queued, started, and rejected outcomes")
+    internal func decodeBusyReplyReceipts() throws {
+        #expect(try PrivateThreadBusyReceipt.decode(action: .steer, status: "queued") == .steerAccepted)
+        #expect(try PrivateThreadBusyReceipt.decode(action: .steer, status: "rejected") == .steerRejected)
+        #expect(try PrivateThreadBusyReceipt.decode(action: .queue, status: "queued") == .queued)
+        #expect(try PrivateThreadBusyReceipt.decode(action: .queue, status: "streaming") == .started)
+        #expect(throws: GatewayError.self) { try PrivateThreadBusyReceipt.decode(action: .queue, status: nil) }
+        #expect(throws: GatewayError.self) { try PrivateThreadBusyReceipt.decode(action: .steer, status: "streaming") }
+    }
+
     @Test("advertising client capabilities without a socket is logged, never thrown")
     internal func advertiseWithoutSocketIsQuiet() async {
         await client().advertiseClientCapabilities()

@@ -500,7 +500,7 @@
               "text": "Task { await loadArtifact(artifact) }"
             }
           ],
-          "detail": "`ActivityDetailView` shows an `Artifacts` section only when `item.artifacts` is non-empty. Each artifact renders as a `Button` with a `doc.richtext` icon, `artifact.name`, and `typeLabel · size bytes`.\n\nTapping runs `loadArtifact(artifact)` in a `Task`. The view holds `@State` for `selectedArtifact: ActivityArtifactContent?` and `artifactError: String?`; the body of `loadArtifact` is truncated out of the excerpt.",
+          "detail": "`ActivityDetailView` shows an `Artifacts` section only when `item.artifacts` is non-empty. Each artifact renders as a `Button` with a `doc.richtext` icon, `artifact.name`, and `typeLabel \u00b7 size bytes`.\n\nTapping runs `loadArtifact(artifact)` in a `Task`. The view holds `@State` for `selectedArtifact: ActivityArtifactContent?` and `artifactError: String?`; the body of `loadArtifact` is truncated out of the excerpt.",
           "from": "page:activity",
           "note": "Each artifact row is a button that loads its content",
           "relation": "triggers",
@@ -679,7 +679,7 @@
         {
           "line": 57,
           "path": "Sources/Portal/ViewModels/ActivityInboxViewModel.swift",
-          "text": "log.info(\"refresh: gateway RPC failed, using local store — \\(error.localizedDescription)\")"
+          "text": "log.info(\"refresh: gateway RPC failed, using local store \u2014 \\(error.localizedDescription)\")"
         },
         {
           "line": 116,
@@ -931,7 +931,7 @@
             {
               "line": 57,
               "path": "Sources/Portal/ViewModels/ActivityInboxViewModel.swift",
-              "text": "log.info(\"refresh: gateway RPC failed, using local store — \\(error.localizedDescription)\")"
+              "text": "log.info(\"refresh: gateway RPC failed, using local store \u2014 \\(error.localizedDescription)\")"
             }
           ],
           "detail": "`refresh()` sets `isLoading = true` with a `defer` reset, then awaits `gatewayClient.listActivityItems(limit: 200)`.\n\nEach fetched item is upserted into the store, `items` is reread, and `selectedItem` is replaced with the fresh copy matching its `id`. `errorMessage` is cleared and the count logged.\n\nOn any thrown error it logs `refresh: gateway RPC failed, using local store` and falls back to `store.items`; `errorMessage` is not set on this path.",
@@ -1138,37 +1138,44 @@
           "text": "client.eventStream"
         },
         {
-          "line": 2089,
+          "line": 2228,
+          "moved_from": 2089,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "@EnvironmentObject var chatViewModel: ChatViewModel"
         },
         {
-          "line": 2093,
+          "line": 2232,
+          "moved_from": 2093,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "if let clarify = chatViewModel.pendingClarify {"
         },
         {
-          "line": 2113,
+          "line": 2252,
+          "moved_from": 2113,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "Task { await chatViewModel.respondClarify(answer: \"\") }"
         },
         {
-          "line": 2118,
+          "line": 2257,
+          "moved_from": 2118,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": ".help(\"Continue without answering\")"
         },
         {
-          "line": 2130,
+          "line": 2269,
+          "moved_from": 2130,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": ".disabled(answerText.trimmingCharacters(in: .whitespaces).isEmpty)"
         },
         {
-          "line": 2137,
+          "line": 2276,
+          "moved_from": 2137,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "Task { await chatViewModel.respondClarify(answer: choice) }"
         },
         {
-          "line": 2146,
+          "line": 2285,
+          "moved_from": 2146,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": ".onDisappear { answerText = \"\" }"
         }
@@ -1176,31 +1183,35 @@
       "id": "chat-turn-answer-clarify-question",
       "interaction": "Answer, Skip or a choice chip in the Agent Question banner",
       "journey": "chat_turn",
-      "model": "us.anthropic.claude-fable-5-1",
+      "model": "manual-source-review",
       "outcome": "The Agent Question banner closes and the assistant continues its reply using the answer, or proceeds without one after Skip.",
       "page": "chat",
-      "source_revision": "2b9dd0f9d176ab2fbddf65b4afc9f852c480bc0a",
+      "source_revision": "dc6fbdd108f0f827ebc7e4fe14b7dc53cd2acdc5",
       "stale": false,
       "steps": [
         {
           "cites": [
             {
-              "line": 2092,
+              "line": 2232,
+              "moved_from": 2092,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "if let clarify = chatViewModel.pendingClarify {"
             },
             {
-              "line": 2112,
+              "line": 2252,
+              "moved_from": 2112,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "Task { await chatViewModel.respondClarify(answer: \"\") }"
             },
             {
-              "line": 2129,
+              "line": 2269,
+              "moved_from": 2129,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": ".disabled(answerText.trimmingCharacters(in: .whitespaces).isEmpty)"
             },
             {
-              "line": 2136,
+              "line": 2276,
+              "moved_from": 2136,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "Task { await chatViewModel.respondClarify(answer: choice) }"
             }
@@ -1214,12 +1225,14 @@
         {
           "cites": [
             {
-              "line": 2112,
+              "line": 2252,
+              "moved_from": 2112,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "Task { await chatViewModel.respondClarify(answer: \"\") }"
             },
             {
-              "line": 2136,
+              "line": 2276,
+              "moved_from": 2136,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "Task { await chatViewModel.respondClarify(answer: choice) }"
             }
@@ -1233,7 +1246,8 @@
         {
           "cites": [
             {
-              "line": 2092,
+              "line": 2232,
+              "moved_from": 2092,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "if let clarify = chatViewModel.pendingClarify {"
             }
@@ -1247,7 +1261,8 @@
         {
           "cites": [
             {
-              "line": 2129,
+              "line": 2269,
+              "moved_from": 2129,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": ".disabled(answerText.trimmingCharacters(in: .whitespaces).isEmpty)"
             }
@@ -1261,7 +1276,8 @@
         {
           "cites": [
             {
-              "line": 2117,
+              "line": 2257,
+              "moved_from": 2117,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": ".help(\"Continue without answering\")"
             }
@@ -1275,7 +1291,8 @@
         {
           "cites": [
             {
-              "line": 2088,
+              "line": 2228,
+              "moved_from": 2088,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "@EnvironmentObject var chatViewModel: ChatViewModel"
             }
@@ -1303,12 +1320,14 @@
         {
           "cites": [
             {
-              "line": 2092,
+              "line": 2232,
+              "moved_from": 2092,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "if let clarify = chatViewModel.pendingClarify {"
             },
             {
-              "line": 2145,
+              "line": 2285,
+              "moved_from": 2145,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": ".onDisappear { answerText = \"\" }"
             }
@@ -1322,7 +1341,7 @@
       ],
       "summary": "When the agent pauses with a question, ClarifyBanner shows it with either a free-text field or choice chips. The chosen answer, or an empty string for Skip, goes out as a clarify RPC through GatewayClient to the gateway, and the agent resumes with events arriving on eventStream.",
       "title": "Answer or skip an agent question mid-turn",
-      "trigger": "trigger-bf3f15f6c38b"
+      "trigger": "trigger-a43d92b48968"
     },
     {
       "cited_hash": "6cf52ff4f3eabe61bb3c5ac125a444631bac62cee8dc0dfad6df9887f8ba0299",
@@ -1398,24 +1417,27 @@
           "text": "@EnvironmentObject var gatewayClientWrapper: GatewayClientWrapper"
         },
         {
-          "line": 1379,
+          "line": 1518,
+          "moved_from": 1379,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "private var isSendDisabled: Bool {"
         },
         {
-          "line": 1382,
+          "line": 1521,
+          "moved_from": 1382,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "return (textEmpty && noAttachments) || chatViewModel.isStreaming"
         },
         {
-          "line": 1389,
+          "line": 1528,
+          "moved_from": 1389,
           "path": "Sources/Portal/Views/ChatView.swift",
           "text": "if !chatViewModel.activeSkills.isEmpty {"
         },
         {
           "line": 45,
           "path": "Sources/Portal/Views/SessionUsageBadge.swift",
-          "text": "/// ending (a turn just completed → usage grew)."
+          "text": "/// ending (a turn just completed \u2192 usage grew)."
         },
         {
           "line": 53,
@@ -1424,28 +1446,31 @@
         }
       ],
       "id": "chat-turn-send-prompt-stream-reply",
-      "interaction": "Return key or send button in the composer",
+      "interaction": "Send from the full execution transcript composer",
       "journey": "chat_turn",
-      "model": "us.anthropic.claude-fable-5-1",
+      "model": "manual-source-review",
       "outcome": "The assistant reply fills in token by token, native blocks render inline, the send button re-enables when streaming ends, and the transcript and run history are saved.",
       "page": "chat",
-      "source_revision": "2b9dd0f9d176ab2fbddf65b4afc9f852c480bc0a",
+      "source_revision": "dc6fbdd108f0f827ebc7e4fe14b7dc53cd2acdc5",
       "stale": false,
       "steps": [
         {
           "cites": [
             {
-              "line": 1378,
+              "line": 1518,
+              "moved_from": 1378,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "private var isSendDisabled: Bool {"
             },
             {
-              "line": 1381,
+              "line": 1521,
+              "moved_from": 1381,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "return (textEmpty && noAttachments) || chatViewModel.isStreaming"
             },
             {
-              "line": 1388,
+              "line": 1528,
+              "moved_from": 1388,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "if !chatViewModel.activeSkills.isEmpty {"
             }
@@ -1488,7 +1513,8 @@
               "text": "@EnvironmentObject var chatViewModel: ChatViewModel"
             },
             {
-              "line": 14,
+              "line": 15,
+              "moved_from": 14,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "@EnvironmentObject var gatewayClientWrapper: GatewayClientWrapper"
             }
@@ -1502,7 +1528,8 @@
         {
           "cites": [
             {
-              "line": 1381,
+              "line": 1521,
+              "moved_from": 1381,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "return (textEmpty && noAttachments) || chatViewModel.isStreaming"
             }
@@ -1516,7 +1543,8 @@
         {
           "cites": [
             {
-              "line": 1381,
+              "line": 1521,
+              "moved_from": 1381,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "return (textEmpty && noAttachments) || chatViewModel.isStreaming"
             }
@@ -1582,14 +1610,15 @@
         {
           "cites": [
             {
-              "line": 1381,
+              "line": 1521,
+              "moved_from": 1381,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "return (textEmpty && noAttachments) || chatViewModel.isStreaming"
             },
             {
               "line": 45,
               "path": "Sources/Portal/Views/SessionUsageBadge.swift",
-              "text": "/// ending (a turn just completed → usage grew)."
+              "text": "/// ending (a turn just completed \u2192 usage grew)."
             }
           ],
           "detail": "The hub consumes the same stream to grow the assistant message. The excerpts show the two observable effects: `ChatInputBar` re-enables send when `chatViewModel.isStreaming` returns to false, and `SessionUsageBadge` treats the `isStreaming` edge as the signal that a turn just completed, since its `refreshKey` is the session id joined with `isStreaming`.\n\nThe hub's own event handling, including how `messageDelta` text is appended and how fenced artifacts are routed, is not in the excerpts.",
@@ -1651,8 +1680,8 @@
         }
       ],
       "summary": "The composer refuses an empty or already-streaming send, then ChatViewModel issues a prompt RPC through GatewayClient over the WebSocket. Agent output returns as GatewayEvent values on eventStream, which the hub folds into the transcript, saves to ChatHistoryStore, and mirrors into SpawnTreeStore and run history.",
-      "title": "Send a prompt and watch the reply stream in",
-      "trigger": "trigger-3d328cb3a3e0"
+      "title": "Send a prompt from an execution transcript",
+      "trigger": "trigger-199d37cbbe91"
     },
     {
       "cited_hash": "8ead6ebb4d772a2d64129f864d2db401681e4a83beaa8527f1bbb6c02ddc159b",
@@ -1864,10 +1893,10 @@
       "id": "chat-turn-voice-conversation",
       "interaction": "Mic tap in the composer starts a voice conversation",
       "journey": "chat_turn",
-      "model": "us.anthropic.claude-fable-5-1",
+      "model": "manual-source-review",
       "outcome": "The card shows Listening, Transcribing and the spoken reply with a live caption and animated orb until the user presses End.",
       "page": "chat",
-      "source_revision": "2b9dd0f9d176ab2fbddf65b4afc9f852c480bc0a",
+      "source_revision": "dc6fbdd108f0f827ebc7e4fe14b7dc53cd2acdc5",
       "stale": false,
       "steps": [
         {
@@ -1888,7 +1917,7 @@
               "text": "Task { await chatViewModel.endConversation() }"
             }
           ],
-          "detail": "`VoiceConversationCard` observes `chatViewModel.conversationPhase` and `chatViewModel.conversationCaption`. It derives `isTranscribing` as `phase == .listening && !caption.isEmpty`, and shows `Transcribing…` instead of the phase label in that case.\n\nThe header draws `orb(for: phase)` at 56 points beside the label and a static `In conversation` subtitle. An `End` capsule button runs `Task { await chatViewModel.endConversation() }`. A non-empty caption is quoted while listening and shown plain otherwise. A `routeNotice` from `LocalVoiceService.shared` appears when the mic follows a device change.\n\nThe mic tap handlers at the composer, `startVoiceConversation`, `startVoiceRecording` and `stopVoiceRecording`, are outside the excerpt.",
+          "detail": "`VoiceConversationCard` observes `chatViewModel.conversationPhase` and `chatViewModel.conversationCaption`. It derives `isTranscribing` as `phase == .listening && !caption.isEmpty`, and shows `Transcribing\u2026` instead of the phase label in that case.\n\nThe header draws `orb(for: phase)` at 56 points beside the label and a static `In conversation` subtitle. An `End` capsule button runs `Task { await chatViewModel.endConversation() }`. A non-empty caption is quoted while listening and shown plain otherwise. A `routeNotice` from `LocalVoiceService.shared` appears when the mic follows a device change.\n\nThe mic tap handlers at the composer, `startVoiceConversation`, `startVoiceRecording` and `stopVoiceRecording`, are outside the excerpt.",
           "from": "page:chat",
           "note": "The card reads conversationPhase and conversationCaption; End calls endConversation",
           "relation": "triggers",
@@ -1907,7 +1936,7 @@
               "text": "Text(isTranscribing ? \"Transcribing\\u{2026}\" : phaseLabel(phase))"
             }
           ],
-          "detail": "The triggers mark `startVoiceRecording` and `stopVoiceRecording` as the composer actions that use the `voice` namespace. The card's `Transcribing…` state, shown while `phase == .listening` and a caption exists, is the user-visible side of that call.\n\nThe two `voice` method names, their audio payload and the reply shape are not in any excerpt.",
+          "detail": "The triggers mark `startVoiceRecording` and `stopVoiceRecording` as the composer actions that use the `voice` namespace. The card's `Transcribing\u2026` state, shown while `phase == .listening` and a caption exists, is the user-visible side of that call.\n\nThe two `voice` method names, their audio payload and the reply shape are not in any excerpt.",
           "from": "caller:chat-state:ChatViewModel",
           "note": "Recorded audio goes to the two-method voice namespace for transcription",
           "relation": "invokes",
@@ -1930,7 +1959,8 @@
         {
           "cites": [
             {
-              "line": 17,
+              "line": 18,
+              "moved_from": 17,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "@EnvironmentObject var ttsService: TTSService"
             },
@@ -1949,7 +1979,8 @@
         {
           "cites": [
             {
-              "line": 17,
+              "line": 18,
+              "moved_from": 17,
               "path": "Sources/Portal/Views/ChatView.swift",
               "text": "@EnvironmentObject var ttsService: TTSService"
             }
@@ -1996,7 +2027,7 @@
       ],
       "summary": "Tapping the mic puts the chat into conversation mode. VoiceConversationCard shows the phase orb and live caption, audio is sent through the voice RPC namespace for transcription, the reply is spoken by TTSService on the system synthesizer, and the avatar state tracks the phase until End is pressed.",
       "title": "Hold a voice conversation turn",
-      "trigger": "trigger-fccdb1f7fa05"
+      "trigger": "trigger-8c2f8b8ef9e5"
     },
     {
       "cited_hash": "0f69e2048efea00a62ba1669031130dd9f96eac1992e40a030d22e3d9ba3a918",
@@ -2069,7 +2100,7 @@
         {
           "line": 15,
           "path": "Sources/Portal/ViewModels/CronListViewModel.swift",
-          "text": "/// too old to answer `cron.graph` — a card then simply omits its dataflow"
+          "text": "/// too old to answer `cron.graph` \u2014 a card then simply omits its dataflow"
         },
         {
           "line": 48,
@@ -2275,7 +2306,7 @@
             {
               "line": 15,
               "path": "Sources/Portal/ViewModels/CronListViewModel.swift",
-              "text": "/// too old to answer `cron.graph` — a card then simply omits its dataflow"
+              "text": "/// too old to answer `cron.graph` \u2014 a card then simply omits its dataflow"
             },
             {
               "line": 64,
@@ -4297,7 +4328,7 @@
       "interaction": "page appears (.task)",
       "journey": "page",
       "model": "us.anthropic.claude-fable-5-1",
-      "outcome": "The sidebar spinner is replaced by one collapsed row per root, or by “No browsable roots”, or by an error banner carrying the gateway's message.",
+      "outcome": "The sidebar spinner is replaced by one collapsed row per root, or by \u201cNo browsable roots\u201d, or by an error banner carrying the gateway's message.",
       "page": "files",
       "source_revision": "2b9dd0f9d176ab2fbddf65b4afc9f852c480bc0a",
       "stale": false,
@@ -5072,7 +5103,7 @@
         {
           "line": 100,
           "path": "Sources/Portal/Views/GraphsView.swift",
-          "text": "/// was recreated on every open — a fresh Hermes session plus a priming LLM"
+          "text": "/// was recreated on every open \u2014 a fresh Hermes session plus a priming LLM"
         },
         {
           "line": 110,
@@ -5400,7 +5431,7 @@
             {
               "line": 100,
               "path": "Sources/Portal/Views/GraphsView.swift",
-              "text": "/// was recreated on every open — a fresh Hermes session plus a priming LLM"
+              "text": "/// was recreated on every open \u2014 a fresh Hermes session plus a priming LLM"
             }
           ],
           "detail": "`intentDock` is owned by `ContentView`, not `GraphsView`, because a model owned here was recreated on every open, costing a fresh Hermes session plus a priming LLM turn per visit that was never closed on the gateway.\n\n`configure(backend:)` is idempotent and binds the backend before the first open. `preload(context:)` sets `context` and awaits `prepareLatest(context:)` without opening the dock or starting the local voice model.",
@@ -5618,7 +5649,7 @@
               "text": "await viewModel.ensureContentLoaded(client: gatewayClientWrapper.client, path: path)"
             }
           ],
-          "detail": "`WikiPageReaderBody` renders its own `path` rather than the shared `selectedPath` so several cards can each show a different page.\n\nIt shows `loadedContent` when `cachedContent(for: path)` returns content, `failedState` when `failedPath == path`, and otherwise `loadingState` with `PortalProgressView(label: \"Loading…\")`.\n\n`.task(id: path)` awaits `ensureContentLoaded(client: gatewayClientWrapper.client, path: path)`. Links with the `hermeswiki` scheme are percent-decoded and handed to `onNavigate`; other URLs fall through to `.systemAction`.",
+          "detail": "`WikiPageReaderBody` renders its own `path` rather than the shared `selectedPath` so several cards can each show a different page.\n\nIt shows `loadedContent` when `cachedContent(for: path)` returns content, `failedState` when `failedPath == path`, and otherwise `loadingState` with `PortalProgressView(label: \"Loading\u2026\")`.\n\n`.task(id: path)` awaits `ensureContentLoaded(client: gatewayClientWrapper.client, path: path)`. Links with the `hermeswiki` scheme are percent-decoded and handed to `onNavigate`; other URLs fall through to `.systemAction`.",
           "from": "page:graphs",
           "note": "The reader body loads the selected page's content",
           "relation": "triggers",
@@ -6179,7 +6210,7 @@
         {
           "line": 114,
           "path": "Sources/Portal/ViewModels/PageIntentDockModel.swift",
-          "text": "status = \"Voice is unavailable here — choose Chat instead.\""
+          "text": "status = \"Voice is unavailable here \u2014 choose Chat instead.\""
         },
         {
           "line": 122,
@@ -6209,7 +6240,7 @@
         {
           "line": 58,
           "path": "Sources/Portal/Views/PageIntentDock.swift",
-          "text": "Text(model.status ?? \"Starting a session for this page…\")"
+          "text": "Text(model.status ?? \"Starting a session for this page\u2026\")"
         },
         {
           "line": 78,
@@ -6246,12 +6277,12 @@
             {
               "line": 114,
               "path": "Sources/Portal/ViewModels/PageIntentDockModel.swift",
-              "text": "status = \"Voice is unavailable here — choose Chat instead.\""
+              "text": "status = \"Voice is unavailable here \u2014 choose Chat instead.\""
             },
             {
               "line": 58,
               "path": "Sources/Portal/Views/PageIntentDock.swift",
-              "text": "Text(model.status ?? \"Starting a session for this page…\")"
+              "text": "Text(model.status ?? \"Starting a session for this page\u2026\")"
             },
             {
               "line": 91,
@@ -6259,7 +6290,7 @@
               "text": "Task { await model.open(context: context, mode: mode) }"
             }
           ],
-          "detail": "Each `PageIntentMode` button guards on `model.context` and then runs `model.open(context:mode:)`; the active mode's button renders prominent.\n\n`open` bumps `openGeneration`, cancels `pendingContext`, sets `isOpen`, `activeMode` and `isOpening`, and clears `status`. If another scope has a live voice conversation it is ended first, then `activeScope` switches and `prepareLatest` runs.\n\nFor `.chat` an active conversation is ended; for `.voice` one is started, and if it does not come up `status` becomes `Voice is unavailable here — choose Chat instead.` Until `activeChat` exists the body shows `Starting a session for this page…`.",
+          "detail": "Each `PageIntentMode` button guards on `model.context` and then runs `model.open(context:mode:)`; the active mode's button renders prominent.\n\n`open` bumps `openGeneration`, cancels `pendingContext`, sets `isOpen`, `activeMode` and `isOpening`, and clears `status`. If another scope has a live voice conversation it is ended first, then `activeScope` switches and `prepareLatest` runs.\n\nFor `.chat` an active conversation is ended; for `.voice` one is started, and if it does not come up `status` becomes `Voice is unavailable here \u2014 choose Chat instead.` Until `activeChat` exists the body shows `Starting a session for this page\u2026`.",
           "from": "page:graphs",
           "note": "Choosing Chat or Voice opens the dock for the current page context",
           "relation": "triggers",
@@ -6700,7 +6731,7 @@
         {
           "line": 29,
           "path": "Sources/Portal/ViewModels/SettingsViewModel.swift",
-          "text": "// `Constants.defaultGatewayURL` (127.0.0.1) — the \"I add the"
+          "text": "// `Constants.defaultGatewayURL` (127.0.0.1) \u2014 the \"I add the"
         },
         {
           "line": 31,
@@ -6727,7 +6758,7 @@
             {
               "line": 29,
               "path": "Sources/Portal/ViewModels/SettingsViewModel.swift",
-              "text": "// `Constants.defaultGatewayURL` (127.0.0.1) — the \"I add the"
+              "text": "// `Constants.defaultGatewayURL` (127.0.0.1) \u2014 the \"I add the"
             },
             {
               "line": 31,
@@ -8727,7 +8758,7 @@
         {
           "line": 858,
           "path": "Sources/Portal/Views/SettingsView.swift",
-          "text": "Text(\"Loading system prompt…\")"
+          "text": "Text(\"Loading system prompt\u2026\")"
         },
         {
           "line": 868,
@@ -8769,7 +8800,7 @@
             {
               "line": 858,
               "path": "Sources/Portal/Views/SettingsView.swift",
-              "text": "Text(\"Loading system prompt…\")"
+              "text": "Text(\"Loading system prompt\u2026\")"
             },
             {
               "line": 872,
@@ -8777,7 +8808,7 @@
               "text": "Button(\"Retry\") { Task { await loadPrompt() } }"
             }
           ],
-          "detail": "The header `Button` labelled `Refresh` with `arrow.clockwise` runs `Task { await loadPrompt() }`. In the error branch a `Retry` button does exactly the same, so both triggers share one path.\n\n`loadPrompt()` is outside the excerpt; the map records it calling `promptBreakdown` on `client: GatewayClient?`. The view also receives an optional `sessionID: String?`.\n\nWhile `isLoading` is true the body shows a `ProgressView` with `Loading system prompt…` centred with vertical padding, replacing the breakdown.",
+          "detail": "The header `Button` labelled `Refresh` with `arrow.clockwise` runs `Task { await loadPrompt() }`. In the error branch a `Retry` button does exactly the same, so both triggers share one path.\n\n`loadPrompt()` is outside the excerpt; the map records it calling `promptBreakdown` on `client: GatewayClient?`. The view also receives an optional `sessionID: String?`.\n\nWhile `isLoading` is true the body shows a `ProgressView` with `Loading system prompt\u2026` centred with vertical padding, replacing the breakdown.",
           "from": "page:settings",
           "note": "Refresh (or Retry) runs loadPrompt, which calls promptBreakdown on the GatewayClient",
           "relation": "triggers",
@@ -8996,7 +9027,7 @@
               "text": ".disabled(client == nil || controller.phase.isBusy)"
             }
           ],
-          "detail": "`reset()` cancels the stored `task`, sets it to `nil`, and rewrites the published `phase` to `.idle`. The doc comment explains this is so the status line stops asserting the result of a restart that is no longer current news, for example after the pane was closed and reopened.\n\n```\ntask?.cancel()\ntask = nil\nphase = .idle\n```\n\nWith the phase idle, `controller.phase.isBusy` is false, so the button reads `Restart Gateway` rather than `Restarting…`, no `ProgressView` is shown, and the button is enabled unless `client == nil`.",
+          "detail": "`reset()` cancels the stored `task`, sets it to `nil`, and rewrites the published `phase` to `.idle`. The doc comment explains this is so the status line stops asserting the result of a restart that is no longer current news, for example after the pane was closed and reopened.\n\n```\ntask?.cancel()\ntask = nil\nphase = .idle\n```\n\nWith the phase idle, `controller.phase.isBusy` is false, so the button reads `Restart Gateway` rather than `Restarting\u2026`, no `ProgressView` is shown, and the button is enabled unless `client == nil`.",
           "from": "caller:operations-state:GatewayRestartController",
           "note": "reset() cancels any in-flight restart task and returns the phase to idle",
           "relation": "drives",
@@ -9122,7 +9153,7 @@
         {
           "line": 41,
           "path": "Sources/Portal/Views/GatewayRestartSection.swift",
-          "text": "controller.phase.isBusy ? \"Restarting…\" : \"Restart Gateway\","
+          "text": "controller.phase.isBusy ? \"Restarting\u2026\" : \"Restart Gateway\","
         },
         {
           "line": 68,
@@ -9139,7 +9170,7 @@
       "interaction": "Restart Gateway button, then Restart in the confirmation dialog",
       "journey": "page",
       "model": "us.anthropic.claude-fable-5-1",
-      "outcome": "The button shows Restarting… with a spinner, then a status line reports success, unsupported, or a failure reason such as the gateway not returning in time.",
+      "outcome": "The button shows Restarting\u2026 with a spinner, then a status line reports success, unsupported, or a failure reason such as the gateway not returning in time.",
       "page": "settings",
       "source_revision": "2b9dd0f9d176ab2fbddf65b4afc9f852c480bc0a",
       "stale": false,
@@ -9178,10 +9209,10 @@
             {
               "line": 41,
               "path": "Sources/Portal/Views/GatewayRestartSection.swift",
-              "text": "controller.phase.isBusy ? \"Restarting…\" : \"Restart Gateway\","
+              "text": "controller.phase.isBusy ? \"Restarting\u2026\" : \"Restart Gateway\","
             }
           ],
-          "detail": "`restart(client:capabilities:returnTimeout:)` first checks `isRestarting`, which is `phase.isBusy`, and returns without doing anything if a restart is already in flight. The comment notes double-tapping would otherwise ask a mid-exec gateway to restart again.\n\nIt then sets `phase = .requesting`, cancels any previous `task`, and spawns a new `Task` that awaits `run(...)` through a `[weak self]` capture. `returnTimeout` defaults to `GatewayClient.restartReturnTimeout`.\n\nWhile the phase is busy the section label switches to `Restarting…` and a small `ProgressView` appears beside the button.",
+          "detail": "`restart(client:capabilities:returnTimeout:)` first checks `isRestarting`, which is `phase.isBusy`, and returns without doing anything if a restart is already in flight. The comment notes double-tapping would otherwise ask a mid-exec gateway to restart again.\n\nIt then sets `phase = .requesting`, cancels any previous `task`, and spawns a new `Task` that awaits `run(...)` through a `[weak self]` capture. `returnTimeout` defaults to `GatewayClient.restartReturnTimeout`.\n\nWhile the phase is busy the section label switches to `Restarting\u2026` and a small `ProgressView` appears beside the button.",
           "from": "caller:operations-state:GatewayRestartController",
           "note": "Phase moves to requesting; a second restart is refused while one is busy",
           "relation": "drives",
@@ -9853,7 +9884,7 @@
               "text": ".refreshable {"
             }
           ],
-          "detail": "`SkillsView` wraps its content `ScrollView` in `.refreshable { await viewModel.reload() }`, so a pull gesture reruns the full reload.\n\nThe same view shows `errorBanner(error)` when `viewModel.errorMessage` is set and a `connectionBanner` reading `Harness disconnected — skills unavailable` when `gatewayClientWrapper.isConnected` is false.\n\nThe excerpt does not include the toolbar reload buttons at lines `80` and `109`, nor the canvas reload button in `SkillsCanvasView` at line `104`.",
+          "detail": "`SkillsView` wraps its content `ScrollView` in `.refreshable { await viewModel.reload() }`, so a pull gesture reruns the full reload.\n\nThe same view shows `errorBanner(error)` when `viewModel.errorMessage` is set and a `connectionBanner` reading `Harness disconnected \u2014 skills unavailable` when `gatewayClientWrapper.isConnected` is false.\n\nThe excerpt does not include the toolbar reload buttons at lines `80` and `109`, nor the canvas reload button in `SkillsCanvasView` at line `104`.",
           "from": "page:skills",
           "note": "Pulling the list reruns the full reload",
           "relation": "triggers",

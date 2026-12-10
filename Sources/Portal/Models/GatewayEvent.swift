@@ -205,6 +205,13 @@ enum GatewayEvent {
     // and the tail restarted, `stopped` when the gateway ended the follow.
     case serviceLog(ArchitectureLogEvent)
 
+    internal var updatesAttachedRun: Bool {
+        switch self {
+        case .subagentSpawnRequested, .subagentStart, .subagentComplete, .subagentTool: true
+        default: false
+        }
+    }
+
     /// Parse from raw JSON-RPC event params.
     static func from(type: String, payload: AnyCodable?) -> GatewayEvent {
         let p = payload?.dictionaryValue ?? [:]
@@ -782,6 +789,7 @@ struct SubagentPayload {
     let parentID: String?
     let depth: Int?
     let model: String?
+    internal var childSessionID: String?
 
     static func from(_ p: [String: AnyCodable]) -> SubagentPayload {
         SubagentPayload(
@@ -791,7 +799,8 @@ struct SubagentPayload {
             subagentID: p["subagent_id"]?.stringValue,
             parentID: p["parent_id"]?.stringValue,
             depth: p["depth"]?.intValue,
-            model: p["model"]?.stringValue
+            model: p["model"]?.stringValue,
+            childSessionID: p["child_session_id"]?.stringValue
         )
     }
 }
@@ -809,6 +818,10 @@ struct SubagentCompletePayload {
     let costUSD: Double?
     let filesRead: [String]?
     let filesWritten: [String]?
+    internal var childSessionID: String?
+    internal var status: String?
+    internal var summary: String?
+    internal var outputTail: [AttachedRun.Output] = []
 
     static func from(_ p: [String: AnyCodable]) -> SubagentCompletePayload {
         SubagentCompletePayload(
@@ -823,7 +836,17 @@ struct SubagentCompletePayload {
             apiCalls: p["api_calls"]?.intValue,
             costUSD: p["cost_usd"]?.doubleValue,
             filesRead: p["files_read"]?.arrayValue?.map { $0.stringValue ?? "" },
-            filesWritten: p["files_written"]?.arrayValue?.map { $0.stringValue ?? "" }
+            filesWritten: p["files_written"]?.arrayValue?.map { $0.stringValue ?? "" },
+            childSessionID: p["child_session_id"]?.stringValue,
+            status: p["status"]?.stringValue,
+            summary: p["summary"]?.stringValue ?? p["text"]?.stringValue,
+            outputTail: (p["output_tail"]?.arrayValue ?? []).suffix(12).compactMap { row in
+                guard let fields = row.dictionaryValue,
+                      let tool = fields["tool"]?.stringValue,
+                      let preview = fields["preview"]?.stringValue else { return nil }
+                return AttachedRun.Output(tool: tool, preview: String(preview.prefix(2_000)),
+                                          isError: fields["is_error"]?.boolValue ?? false)
+            }
         )
     }
 }

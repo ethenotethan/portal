@@ -67,7 +67,7 @@ struct GitHubLinkCard: View {
         }
     }
 
-    static func extractStandalone(from paragraph: String) -> GitHubLink? {
+    nonisolated internal static func extractStandalone(from paragraph: String) -> GitHubLink? {
         let trimmed = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
         let candidate: String
 
@@ -86,7 +86,7 @@ struct GitHubLinkCard: View {
         return GitHubLink(url: url)
     }
 
-    private static func parseSingleMarkdownLink(_ text: String) -> (title: String, url: String)? {
+    nonisolated private static func parseSingleMarkdownLink(_ text: String) -> (title: String, url: String)? {
         guard text.hasPrefix("[") else { return nil }
         guard let closeTitle = text.firstIndex(of: "]") else { return nil }
         let afterTitle = text.index(after: closeTitle)

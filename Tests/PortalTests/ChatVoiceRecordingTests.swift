@@ -6,7 +6,15 @@ import Testing
 /// A backend that records what was submitted and how. Shared with the local
 /// discussion tests, which need to see that a handoff is a tool-enabled turn.
 @MainActor
-internal final class VoiceBackendSpy: AgentBackend {
+internal final class VoiceBackendSpy: PrivateThreadBusyBackend {
+    internal private(set) var busyReplies: [(String, String, PrivateThreadBusyAction)] = []
+
+    internal func submitBusyReply(sessionID: String, text: String,
+                                  action: PrivateThreadBusyAction) async throws -> PrivateThreadBusyReceipt {
+        busyReplies.append((sessionID, text, action))
+        return action == .steer ? .steerAccepted : .queued
+    }
+
     private enum StubError: Error {
         case expected
     }

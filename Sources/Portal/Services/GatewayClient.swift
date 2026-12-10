@@ -1185,6 +1185,10 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
 
     /// Create a new agent session.
     func createSession(cols: Int = 120) async throws -> String {
+        try await createSessionIdentity(cols: cols).runtimeID
+    }
+
+    internal func createSessionIdentity(cols: Int = 120) async throws -> (runtimeID: String, stableID: String?) {
         let response = try await callWithRetry("session.create", params: Self.sessionCreateParams(cols: cols))
         if let error = response.error {
             throw GatewayError.rpcError(JSONRPCError(code: error.code, message: error.message))
@@ -1194,12 +1198,11 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
             throw GatewayError.invalidResponse("missing session_id in session.create response")
         }
         // Save session key for resume on reconnect
-        if let key = result["session_key"]?.stringValue {
-            lastSessionKey = key
-        }
+        let key = result["session_key"]?.stringValue
+        if let key { lastSessionKey = key }
         activeSessionID = sessionID
         refreshDebugSnapshot()
-        return sessionID
+        return (sessionID, key.flatMap { $0.isEmpty || $0 == sessionID ? nil : $0 })
     }
 
     /// Set an ephemeral system prompt on the live agent for a session.
@@ -2035,6 +2038,20 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
         )
     }
 
+    /// Read the gateway's bounded live transcript for a worker owned by this session.
+    internal func attachedRunTail(sessionID: String, workerID: String) async throws -> String? {
+        let response = try await call("subagent.tail", params: [
+            "session_id": AnyCodable(sessionID),
+            "subagent_id": AnyCodable(workerID),
+        ], timeout: 5)
+        if let error = response.error { throw GatewayError.rpcError(error) }
+        guard let result = response.result?.dictionaryValue,
+              result["subagent_id"]?.stringValue == workerID,
+              result["available"]?.boolValue == true,
+              let text = result["text"]?.stringValue, !text.isEmpty else { return nil }
+        return result["truncated"]?.boolValue == true ? "…\n" + text : text
+    }
+
     /// Fetch conversation history for a session.
     func sessionHistory(sessionID: String) async throws -> [[String: AnyCodable]] {
         let response = try await call("session.history", params: [
@@ -2822,6 +2839,41 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
 }
 
 // MARK: - Errors
+
+internal enum PrivateThreadBusyAction: Equatable {
+    case steer, queue
+}
+
+internal enum PrivateThreadBusyReceipt: Equatable {
+    case steerAccepted, queued, started, steerRejected
+
+    internal static func decode(action: PrivateThreadBusyAction, status: String?) throws -> Self {
+        switch (action, status) {
+        case (.steer, "queued"): .steerAccepted // Legacy `session.steer` acceptance (may defer during compaction).
+        case (.steer, "rejected"): .steerRejected
+        case (.queue, "queued"): .queued
+        case (.queue, "streaming"): .started // The old turn ended before the gateway admitted this prompt.
+        default: throw GatewayError.invalidResponse("Missing or unexpected busy-reply status")
+        }
+    }
+}
+
+@MainActor
+internal protocol PrivateThreadBusyBackend: AgentBackend {
+    func submitBusyReply(sessionID: String, text: String, action: PrivateThreadBusyAction) async throws -> PrivateThreadBusyReceipt
+}
+
+extension GatewayClient: PrivateThreadBusyBackend {
+    internal func submitBusyReply(sessionID: String, text: String,
+                                  action: PrivateThreadBusyAction) async throws -> PrivateThreadBusyReceipt {
+        var params = ["session_id": AnyCodable(sessionID), "text": AnyCodable(text)]
+        if action == .queue { params["queued"] = AnyCodable(true) }
+        // Neither RPC is safe to replay after an unconfirmed delivery.
+        let response = try await call(action == .steer ? "session.steer" : "prompt.submit", params: params, timeout: 15)
+        if let error = response.error { throw GatewayError.rpcError(error) }
+        return try .decode(action: action, status: response.result?.dictionaryValue?["status"]?.stringValue)
+    }
+}
 
 enum GatewayError: LocalizedError {
     case notConnected

@@ -953,10 +953,13 @@ class ArchitectureCompilerTests(unittest.TestCase):
         self.assertEqual(["KeychainStore"], provider["loads"])
         self.assertTrue(any(entry["via"] == "GatewayClientWrapper" and entry["method"].startswith("connect") for entry in provider["configures"]))
         keychain = by_id["store:local-services:KeychainStore"]
-        self.assertEqual("launch", keychain["page"])
-        self.assertEqual("launch", keychain["page_resolution"])
+        # The chat-first shell can also write to Keychain at runtime when a
+        # forum-only member signs out. It is therefore not a launch-only store.
+        self.assertEqual("sessions", keychain["page"])
+        self.assertEqual("reference", keychain["page_resolution"])
         relations = {(e["source"], e["relation"], e["target"]) for e in interplay["edges"]}
         self.assertIn((provider["id"], "loads", keychain["id"]), relations)
+        self.assertIn(("caller:app-shell:ContentView", "uses", keychain["id"]), relations)
         self.assertIn((provider["id"], "configures", "owner:hermes-services:GatewayClient"), relations)
         # An object already on the map keeps its page and still records what its init loads.
         self.assertIn(("subscriber:SpawnTreeStore", "loads", "store:domain-models:DelegationBatchHistoryStore"), relations)
@@ -1379,7 +1382,7 @@ class ArchitectureCompilerTests(unittest.TestCase):
             self.assertIn(needle, str(caught.exception))
         # Pages are constructs too; members must belong to the page.
         page = architecture.validate_construct_record(
-            {"key": "page:launch", "kind": "page", "summary": "Launch.", "purpose": "Starts the session.", "fields": {"owns_state_in": [keychain["history_key"]]},
+            {"key": "page:sessions", "kind": "page", "summary": "Sessions.", "purpose": "Manages sessions.", "fields": {"owns_state_in": [keychain["history_key"]]},
              "evidence": [{"path": keychain["path"], "line": 1}]}, interplay, files, externals)
         self.assertEqual("page", page["kind"])
         with self.assertRaises(architecture.ArchitectureError):

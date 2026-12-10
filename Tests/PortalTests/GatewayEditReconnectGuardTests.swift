@@ -97,10 +97,21 @@ internal struct SessionCreationFeedbackTests {
             !body.contains("#if os("),
             "sessionCreationStatusBar must render on every platform — gating it made macOS creation failures invisible"
         )
-        // And macOS actually mounts it: the sidebar overlay is the mount point.
-        #expect(
-            source.contains(".overlay(alignment: .bottom) {\n                        sessionCreationStatusBar"),
-            "the macOS sidebar must dock the status bar — an unmounted view is as silent as a gated one"
-        )
+        // History dismisses for creation, so explicit creation feedback must
+        // stay mounted on the shared chat surface, not just in that sheet.
+        let stack = try #require(source.range(of: "private var surfaceStack"))
+        let overlays = try #require(source.range(of: "if showLiveSessions {", range: stack.upperBound..<source.endIndex))
+        let mount = source[stack.upperBound..<overlays.lowerBound]
+        #expect(mount.contains("chatWithCreationStatus"))
+        let feedback = try #require(source.range(of: "private var chatWithCreationStatus"))
+        let feedbackBody = source[feedback.upperBound..<stack.lowerBound]
+        #expect(!feedbackBody.contains("#if os("))
+        // An empty inset can leave the iPhone transcript in a layout loop.
+        #expect(feedbackBody.contains("""
+        if inspectingSession && (isCreatingSession || sessionCreationError != nil) {
+                    visibleChat.safeAreaInset(edge: .bottom, spacing: 0) {
+                        sessionCreationStatusBar
+        """))
+        #expect(feedbackBody.contains("} else {\n            visibleChat\n"))
     }
 }
