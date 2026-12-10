@@ -9,6 +9,8 @@ import Foundation
 internal enum PortalDeepLink: Equatable {
     case newSession
     case session(String)
+    /// Open one persisted living artifact by its stable gateway id.
+    case artifact(String)
     case activity
     /// X OAuth 2.0 (PKCE) callback: hermesnative://x-oauth?code=…&state=…
     case xOAuth(code: String, state: String)
@@ -32,6 +34,14 @@ internal enum PortalDeepLink: Equatable {
             } else {
                 return nil
             }
+        case "artifact":
+            // Treat the opaque persisted id as one encoded path component.
+            let encodedPath = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
+            let encoded = String(encodedPath.drop(while: { $0 == "/" }))
+            guard !encoded.isEmpty,
+                  let id = encoded.removingPercentEncoding,
+                  !id.isEmpty else { return nil }
+            self = .artifact(id)
         case "activity":
             self = .activity
         case "x-oauth":
@@ -68,6 +78,11 @@ internal enum PortalDeepLink: Equatable {
         case .session(let id):
             let escaped = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
             return URL(string: "hermesnative://session/\(escaped)")
+        case .artifact(let id):
+            var allowed = CharacterSet.urlPathAllowed
+            allowed.remove(charactersIn: "/")
+            let escaped = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+            return URL(string: "hermesnative://artifact/\(escaped)")
         case .activity:
             return URL(string: "hermesnative://activity")
         case .xOAuth:
@@ -83,5 +98,16 @@ internal enum PortalDeepLink: Equatable {
             ]
             return components.url
         }
+    }
+}
+
+/// A nonce makes tapping the same artifact link twice observable by SwiftUI.
+internal struct ArtifactOpenRequest: Equatable {
+    internal let artifactID: String
+    internal let nonce: UUID
+
+    internal init(artifactID: String, nonce: UUID = UUID()) {
+        self.artifactID = artifactID
+        self.nonce = nonce
     }
 }

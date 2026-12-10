@@ -56,6 +56,8 @@ internal struct ContentView: View {
     /// generates one, cleared once Learning has consumed it.
     @State private var pendingCurriculumID: String?
     @State private var showArtifactsPane = false
+    /// Kept pending while the artifact store restores after launch/reconnect.
+    @State private var artifactOpenRequest: ArtifactOpenRequest?
     @State private var showForum = false
     /// A sign-in link the reader opened, held until they confirm the gateway it names.
     @State private var pendingForumJoin: ForumJoinRequest?
@@ -373,9 +375,10 @@ internal struct ContentView: View {
                 }
                 .tag(3)
 
-            ArtifactsPane {
+            ArtifactsPane(openRequest: artifactOpenRequest) {
                 selectedTab = 0
             }
+            .id(artifactOpenRequest?.nonce)
             .environmentObject(gatewayClientWrapper)
             .environment(\.openCron) { _ in
                 selectedTab = 1
@@ -1281,7 +1284,8 @@ internal struct ContentView: View {
 
             if showArtifactsPane {
                 #if os(macOS)
-                ArtifactCanvasView()
+                ArtifactCanvasView(openRequest: artifactOpenRequest)
+                    .id(artifactOpenRequest?.nonce)
                     .environmentObject(gatewayClientWrapper)
                     .environmentObject(capabilitiesStore)
                     .environment(\.openCron) { _ in
@@ -1292,7 +1296,8 @@ internal struct ContentView: View {
                     .background(Theme.background)
                     .transition(.opacity)
                 #else
-                ArtifactsPane { showArtifactsPane = false }
+                ArtifactsPane(openRequest: artifactOpenRequest) { showArtifactsPane = false }
+                    .id(artifactOpenRequest?.nonce)
                     .environmentObject(gatewayClientWrapper)
                     .environment(\.openCron) { _ in
                         showArtifactsPane = false
@@ -1782,6 +1787,14 @@ spawnTreeStore.subscribe(to: client)
                 await sessionList.refreshSessions()
                 resolveAndSelectSession(id)
             }
+        case .artifact(let id):
+            artifactOpenRequest = ArtifactOpenRequest(artifactID: id)
+            #if os(macOS)
+            closeAllOverlays()
+            showArtifactsPane = true
+            #else
+            selectedTab = 4
+            #endif
         case .activity:
             showActivitySheet = true
         case .xOAuth(let code, let state):

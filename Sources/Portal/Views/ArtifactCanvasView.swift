@@ -461,6 +461,16 @@ internal struct ArtifactCanvasView: View {
         let y = min(offset, max(0, bounds.height - h - 8))
         return CGRect(x: x, y: y, width: w, height: h)
     }
+
+    internal let openRequest: ArtifactOpenRequest?
+
+    internal init(openRequest: ArtifactOpenRequest? = nil) {
+        self.openRequest = openRequest
+        guard let artifactID = openRequest?.artifactID else { return }
+        _selectedID = State(initialValue: artifactID)
+        folderSelection = .all
+        viewMode = .list
+    }
 }
 
 // MARK: - Per-artifact panel content
