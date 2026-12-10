@@ -23,7 +23,6 @@ final class ReasoningGraphIntegrator: ObservableObject {
     private let summarizer: any ReasoningSummarizing
     private var deltaBuffer: String = ""
     private var summarizationTask: Task<Void, Never>?
-    private var idCounter = 0
 
     init(summarizer: any ReasoningSummarizing = HeuristicReasoningSummarizer()) {
         self.summarizer = summarizer
@@ -55,7 +54,6 @@ final class ReasoningGraphIntegrator: ObservableObject {
         summarizationTask = nil
         deltaBuffer = ""
         reasoningNodes = []
-        idCounter = 0
         isThinking = false
     }
 
@@ -107,7 +105,6 @@ final class ReasoningGraphIntegrator: ObservableObject {
         }
 
         for decision in filtered {
-            idCounter += 1
             let nodeID = "reasoning-\(decision.id)"
             let parentIDs = reasoningNodes.last.map { [$0.id] } ?? []
             let node = ThoughtGraphNode(
