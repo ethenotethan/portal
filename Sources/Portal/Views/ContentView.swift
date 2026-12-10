@@ -376,10 +376,9 @@ internal struct ContentView: View {
                 }
                 .tag(3)
 
-            ArtifactsPane(openRequest: artifactOpenRequest) {
+            ArtifactsPane {
                 selectedTab = 0
             }
-            .id(artifactOpenRequest?.nonce)
             .environmentObject(gatewayClientWrapper)
             .environment(\.openCron) { _ in
                 selectedTab = 1
