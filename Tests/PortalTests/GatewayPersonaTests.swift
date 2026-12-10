@@ -48,6 +48,14 @@ internal struct GatewayPersonaTests {
         #expect(persona.name == "gateway.example.com")
     }
 
+    @Test("an empty gateway name preserves a hostless URL as the persona name")
+    internal func emptyNameFallsBackToHostlessURL() {
+        let gateway = SavedGateway(name: "\n", url: "not a gateway URL", apiKey: "k")
+        let persona = PersonaManager.persona(for: gateway)
+
+        #expect(persona.name == "not a gateway URL")
+    }
+
     // MARK: - Adopting a gateway persona
 
     @Test("adopting a gateway persona makes it the active persona")
