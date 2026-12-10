@@ -90,6 +90,18 @@ private struct DelegationBatchTests {
         #expect(DelegationBatch.batches(in: root).first?.status == .failed)
     }
 
+    @Test("an interrupted member makes a finished batch interrupted")
+    private func interruptedBatch() {
+        let root = root(withBatchOf: 2)
+        root.children[0].status = .interrupted
+
+        let batch = DelegationBatch.batches(in: root).first
+
+        #expect(batch?.status == .interrupted)
+        #expect(batch?.endedAt == Date(timeIntervalSince1970: 6))
+        #expect(batch?.isRunning == false)
+    }
+
     @Test("a second wave under the same parent splits into its own batch")
     private func secondWaveSplits() {
         let root = root(withBatchOf: 2, base: 0)
