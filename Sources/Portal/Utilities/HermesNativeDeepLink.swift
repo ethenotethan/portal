@@ -110,4 +110,8 @@ internal struct ArtifactOpenRequest: Equatable {
         self.artifactID = artifactID
         self.nonce = nonce
     }
+
+    internal static func resolvedRequestedID(_ requestedID: String, availableIDs: [String]) -> String? {
+        availableIDs.contains(requestedID) ? requestedID : nil
+    }
 }

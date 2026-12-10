@@ -56,6 +56,7 @@ internal struct ContentView: View {
     /// generates one, cleared once Learning has consumed it.
     @State private var pendingCurriculumID: String?
     @State private var showArtifactsPane = false
+    @ObservedObject private var artifactStore = ArtifactStore.shared
     /// Kept pending while the artifact store restores after launch/reconnect.
     @State private var artifactOpenRequest: ArtifactOpenRequest?
     @State private var showForum = false
@@ -771,6 +772,7 @@ internal struct ContentView: View {
         showSkills = false
         showGraphs = false
         showArtifactsPane = false
+        artifactOpenRequest = nil
         showFiles = false
         showForum = false
         showFeedSheet = false
@@ -1284,8 +1286,7 @@ internal struct ContentView: View {
 
             if showArtifactsPane {
                 #if os(macOS)
-                ArtifactCanvasView(openRequest: artifactOpenRequest)
-                    .id(artifactOpenRequest?.nonce)
+                ArtifactCanvasView()
                     .environmentObject(gatewayClientWrapper)
                     .environmentObject(capabilitiesStore)
                     .environment(\.openCron) { _ in
@@ -1296,8 +1297,7 @@ internal struct ContentView: View {
                     .background(Theme.background)
                     .transition(.opacity)
                 #else
-                ArtifactsPane(openRequest: artifactOpenRequest) { showArtifactsPane = false }
-                    .id(artifactOpenRequest?.nonce)
+                ArtifactsPane { showArtifactsPane = false }
                     .environmentObject(gatewayClientWrapper)
                     .environment(\.openCron) { _ in
                         showArtifactsPane = false
@@ -1307,6 +1307,21 @@ internal struct ContentView: View {
                     .background(Theme.background)
                     .transition(.opacity)
                 #endif
+            }
+
+            if let request = artifactOpenRequest,
+               let artifactID = ArtifactOpenRequest.resolvedRequestedID(
+                   request.artifactID,
+                   availableIDs: Array(artifactStore.artifacts.keys)
+               ),
+               let artifact = artifactStore.artifacts[artifactID] {
+                ArtifactExpandedOverlay(artifact: artifact) { artifactOpenRequest = nil }
+                    .id(request.nonce)
+                    .environmentObject(gatewayClientWrapper)
+                    .environmentObject(capabilitiesStore)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.background)
+                    .transition(.opacity)
             }
 
             if showSettingsOverlay {
@@ -1788,13 +1803,9 @@ spawnTreeStore.subscribe(to: client)
                 resolveAndSelectSession(id)
             }
         case .artifact(let id):
-            artifactOpenRequest = ArtifactOpenRequest(artifactID: id)
-            #if os(macOS)
             closeAllOverlays()
-            showArtifactsPane = true
-            #else
-            selectedTab = 4
-            #endif
+            artifactOpenRequest = ArtifactOpenRequest(artifactID: id)
+            Task { await artifactStore.pull() }
         case .activity:
             showActivitySheet = true
         case .xOAuth(let code, let state):

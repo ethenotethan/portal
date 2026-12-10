@@ -68,6 +68,17 @@ internal struct HermesNativeDeepLinkTests {
         #expect(PortalDeepLink(url: URL(string: "hermesnative://artifact/")!) == nil)
     }
 
+    @Test("an artifact request waits for the exact persisted id")
+    internal func artifactRequestWaitsForPersistence() {
+        #expect(ArtifactOpenRequest.resolvedRequestedID("bkk-life", availableIDs: []) == nil)
+        #expect(
+            ArtifactOpenRequest.resolvedRequestedID(
+                "bkk-life",
+                availableIDs: ["other", "bkk-life"]
+            ) == "bkk-life"
+        )
+    }
+
     @Test("Session id is the first non-slash path component")
     internal func sessionTakesFirstPathComponent() {
         #expect(sessionID(PortalDeepLink(url: URL(string: "hermesnative://session/first/second")!)) == "first")

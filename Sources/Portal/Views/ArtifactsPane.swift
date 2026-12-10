@@ -58,9 +58,9 @@ struct ArtifactsPane: View {
     }
 
     private var selected: LivingArtifact? {
-        selectedID.flatMap { id in
-            Self.resolvedRequestedID(id, availableIDs: visibleArtifacts.map(\.id)).flatMap { store.artifacts[$0] }
-        } ?? (selectedID == nil ? visibleArtifacts.first : nil)
+        selectedID.flatMap { store.artifacts[$0] }.flatMap { a in
+            visibleArtifacts.contains(where: { $0.id == a.id }) ? a : nil
+        } ?? visibleArtifacts.first
     }
 
     /// iPhone-class widths cannot satisfy the desktop pane's 760-point split.
@@ -95,7 +95,7 @@ struct ArtifactsPane: View {
     }
 
     private var compactContent: some View {
-        NavigationStack(path: $compactPath) {
+        NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 3) {
                     folderStrip
@@ -265,20 +265,6 @@ struct ArtifactsPane: View {
         } label: {
             Label("Delete", systemImage: "trash")
         }
-    }
-
-    @State private var compactPath: [String]
-
-    internal init(openRequest: ArtifactOpenRequest? = nil, onClose: (() -> Void)? = nil) {
-        self.onClose = onClose
-        let requestedID = openRequest?.artifactID
-        _selectedID = State(initialValue: requestedID)
-        _compactPath = State(initialValue: requestedID.map { [$0] } ?? [])
-        if requestedID != nil { folderSelection = .all }
-    }
-
-    internal static func resolvedRequestedID(_ requestedID: String, availableIDs: [String]) -> String? {
-        availableIDs.contains(requestedID) ? requestedID : nil
     }
 
     static func icon(for kind: String) -> String {

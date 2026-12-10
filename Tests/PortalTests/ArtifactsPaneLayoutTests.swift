@@ -14,12 +14,6 @@ internal struct ArtifactsPaneLayoutTests {
         #expect(ArtifactsPane.layoutMode(isCompactWidth: false) == .split)
     }
 
-    @Test("deep links select only an artifact that has arrived from persistence")
-    internal func deepLinkWaitsForPersistedArtifact() {
-        #expect(ArtifactsPane.resolvedRequestedID("bkk-life", availableIDs: []) == nil)
-        #expect(ArtifactsPane.resolvedRequestedID("bkk-life", availableIDs: ["other", "bkk-life"]) == "bkk-life")
-    }
-
     @Test("iOS rendered artifacts expose full-screen expansion")
     internal func iOSRenderedArtifactCanExpand() {
         #expect(ArtifactDetailView.showsExpandControl(isRenderedTab: true, isIOS: true))
