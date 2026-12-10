@@ -58,6 +58,28 @@ internal struct SessionLivenessTests {
         #expect(!vm.streamingSessionIDs.contains("visible"))
     }
 
+    @Test("a failed background turn clears liveness and keeps its failure status")
+    internal func failedBackgroundTurnClearsLiveness() async {
+        let vm = ChatViewModel()
+        let background = "background-error-\(UUID().uuidString)"
+        let visible = "visible-\(UUID().uuidString)"
+        _ = vm.beginSwitchToSession(key: background)
+        vm.receiveGatewayEventForTesting(.messageStart, sessionID: background)
+        _ = vm.beginSwitchToSession(key: visible)
+
+        vm.receiveGatewayEventForTesting(complete("partial", status: "error"), sessionID: background)
+
+        #expect(!vm.streamingSessionIDs.contains(background))
+        var persistedStatus: String?
+        for _ in 0..<200 where persistedStatus != "error" {
+            persistedStatus = ChatHistoryStore.shared.loadMessages(forSession: background)?.last?.status
+            if persistedStatus != "error" {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        #expect(persistedStatus == "error")
+    }
+
     @Test("two live sessions are published at once")
     internal func twoLiveSessionsBothPublished() {
         let vm = ChatViewModel()
