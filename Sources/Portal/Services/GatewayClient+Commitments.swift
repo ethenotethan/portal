@@ -7,7 +7,16 @@ internal protocol CommitmentGateway: AnyObject, Sendable {
     func commitmentHistory(id: String) async throws -> [PromptCommitment]
 }
 
-extension GatewayClient: CommitmentGateway {
+/// The commitment adapter shares GatewayClient's RPC implementation. Keeping the
+/// call boundary explicit lets the unit suite exercise real envelopes without
+/// depending on an open socket; the restart qualification exercises transport.
+internal protocol CommitmentRPCGateway: CommitmentGateway {
+    func call(_ method: String, params: [String: AnyCodable]?, timeout: Double?) async throws -> JSONRPCResponse
+}
+
+extension GatewayClient: CommitmentRPCGateway {}
+
+extension CommitmentRPCGateway {
     internal func commitmentList() async throws -> [PromptCommitment]? {
         guard let result = try await commitmentRPC("commitments.list", params: [:]) else { return nil }
         return try JSONDecoder().decode([PromptCommitment].self, from: JSONEncoder().encode(result["commitments"]))
@@ -35,7 +44,7 @@ extension GatewayClient: CommitmentGateway {
     }
 
     private func commitmentRPC(_ method: String, params: [String: AnyCodable]) async throws -> [String: AnyCodable]? {
-        let response = try await call(method, params: params)
+        let response = try await call(method, params: params, timeout: nil)
         if let error = response.error {
             if error.code == -32601 { return nil }
             throw GatewayError.rpcError(JSONRPCError(code: error.code, message: error.message))
