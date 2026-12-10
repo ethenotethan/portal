@@ -187,8 +187,8 @@ async def main():
         env_key = "PORTAL_BUSY_THREAD_FIXTURE_URL" if args.busy_only else "PORTAL_CHAT_FIXTURE_URL"
         env = {**os.environ, "TEST_RUNNER_" + env_key: f"ws://127.0.0.1:{port}/v1/ws"}
         test = "PortalUITests/PortalOfflineSmokeUITests"
-        if args.busy_only:
-            test += "/testRunningThreadSteersAndQueuesThroughItsComposer"
+        method = ("testRunningThreadSteersAndQueuesThroughItsComposer" if args.busy_only
+                  else "testConnectedHomeComposerSendsAndResumes")
         print(f"Results: {output}", flush=True)
         proc = await asyncio.create_subprocess_exec(
             "xcodebuild", "-project", "Portal.xcodeproj", "-scheme", "Portal-iOS",
@@ -196,7 +196,8 @@ async def main():
             "-derivedDataPath", str(args.derived_data or output / "DerivedData"),
             "-resultBundlePath", str(output / "ChatHome.xcresult"),
             "-parallel-testing-enabled", "NO",
-            f"-only-testing:{test}",
+            f"-only-testing:{test}/{method}",
+            *([] if args.busy_only else [f"-only-testing:{test}/testConfiguredLaunchOpensChatWithOptionalNavigation"]),
             "CODE_SIGNING_ALLOWED=NO", "test", cwd=ROOT, env=env,
         )
         status = await proc.wait()

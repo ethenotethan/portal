@@ -22,9 +22,9 @@
       "fields": {
         "reacts_to": [
           "Section card tap toggles `expandedSections`",
-          "`.task` on appear → `loadPrompt()`",
-          "`Clear` / `Apply` → `savePrompt()`",
-          "`Refresh` and `Retry` buttons → `loadPrompt()`"
+          "`.task` on appear \u2192 `loadPrompt()`",
+          "`Clear` / `Apply` \u2192 `savePrompt()`",
+          "`Refresh` and `Retry` buttons \u2192 `loadPrompt()`"
         ],
         "state": [
           "`breakdown: PromptBreakdown?`",
@@ -832,9 +832,9 @@
       ],
       "fields": {
         "reacts_to": [
-          "`.task(id: request.digest)` → `model.load()`",
-          "`Done` button → `dismiss()`",
-          "`Try Again` button → `model.load()`"
+          "`.task(id: request.digest)` \u2192 `model.load()`",
+          "`Done` button \u2192 `dismiss()`",
+          "`Try Again` button \u2192 `model.load()`"
         ],
         "state": [
           "`model.codeGraph` drives the node/edge count header",
@@ -2479,25 +2479,29 @@
       "summary": "On-device speech engine that `TTSService` runs on. `LocalVoiceEngine.swift` compiles only under `#if canImport(FluidAudio)`. It imports `AVFoundation`, `CoreML` and `FluidAudio`, and it logs through a `PortalLogger` with category `LocalVoiceEngine`."
     },
     {
-      "cited_hash": "d9fb73e5cfd5313084b628d89be54df897f2c82e4945adcd88ed0160aabc2733",
+      "cited_hash": "66a9bdf9d7f7f45475b40ba2d885fd8e5d345d295a908491f67cdff3b6d3c37a",
       "evidence": [
         {
-          "line": 26,
+          "line": 30,
+          "moved_from": 26,
           "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
           "text": "@AppStorage(\"artifactViewMode\") private var viewMode: ViewMode = .list"
         },
         {
-          "line": 30,
+          "line": 34,
+          "moved_from": 30,
           "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
           "text": "@AppStorage(\"artifactCellMode\") private var cellMode: CellMode = .preview"
         },
         {
-          "line": 44,
+          "line": 41,
+          "moved_from": 44,
           "path": "Sources/Portal/Views/ContentView.swift",
           "text": "@AppStorage(\"macTopChromeCollapsed\") private var isMacTopChromeCollapsed = false"
         },
         {
-          "line": 64,
+          "line": 80,
+          "moved_from": 64,
           "path": "Sources/Portal/Views/ContentView.swift",
           "text": "@AppStorage(\"chatSkin\") private var activeSkin: ChatSkin = .tui"
         }
@@ -2524,13 +2528,13 @@
       },
       "key": "external:user-defaults",
       "kind": "external",
-      "model": "anthropic/claude-opus-5.5",
+      "model": "manual-source-review",
       "open_questions": [
         "The excerpts do not show whether any defaults are read off the main actor or synced across devices.",
         "Which type writes `portal.skillCache.v1` and which writes `portal.skillStore.v2` is not settled, since the docs call `SkillCache` and `SkillStore` the same concept."
       ],
       "purpose": "Lets the person running Portal keep per-device choices across launches. `ContentView` persists the collapsed top chrome after users reported chrome that \"never seems to go away\" (#261). The glossary says `ThemeManager` persists the active palette here. Without it each relaunch would reset the chat skin, the artifact layout and the palette. The role of the `.fileMigrated` markers is inferred from the key names: they appear to record a move of older payloads into files.",
-      "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
+      "source_revision": "dc6fbdd108f0f827ebc7e4fe14b7dc53cd2acdc5",
       "summary": "`UserDefaults` holds Portal's small preferences, reached through `UserDefaults.standard` and `@AppStorage`. Views bind display choices such as `macTopChromeCollapsed`, `chatSkin`, `artifactViewMode` and `artifactCellMode`. Stores keep `portal.*` keys for skill caches, run history, activity items and `.fileMigrated` markers."
     },
     {
@@ -2964,12 +2968,12 @@
         {
           "line": 33,
           "path": "scripts/check-metrics-ratchet.py",
-          "text": "For `coverage` (scoped to testable layers — Views are unreachable by"
+          "text": "For `coverage` (scoped to testable layers \u2014 Views are unreachable by"
         },
         {
           "line": 36,
           "path": "scripts/check-metrics-ratchet.py",
-          "text": "FLOOR  — aggregate testable-layer line coverage must not drop more than"
+          "text": "FLOOR  \u2014 aggregate testable-layer line coverage must not drop more than"
         }
       ],
       "fields": {
@@ -3265,7 +3269,7 @@
         {
           "line": 13,
           "path": "scripts/check-perf-ratchet.py",
-          "text": "FLOOR (the only check — op counts aren't attributable to added lines, so there"
+          "text": "FLOOR (the only check \u2014 op counts aren't attributable to added lines, so there"
         }
       ],
       "fields": {
@@ -3280,11 +3284,11 @@
           "perf-counts"
         ],
         "proves": [
-          "Every counter in `perf-counts.json` is ≤ its value in the base branch's committed `perf-baseline.json`",
+          "Every counter in `perf-counts.json` is \u2264 its value in the base branch's committed `perf-baseline.json`",
           "`PerfCountHarnessTests` builds and passes with `-DPERF_COUNTERS` on macOS"
         ],
         "scripts": {
-          "scripts/check-perf-ratchet.py": "Each op count in the snapshot is ≤ base's `perf-baseline.json` (read via `git show`); new counters pass"
+          "scripts/check-perf-ratchet.py": "Each op count in the snapshot is \u2264 base's `perf-baseline.json` (read via `git show`); new counters pass"
         }
       },
       "key": "gate:ratchet/performance",
@@ -3294,7 +3298,7 @@
         "The script body is truncated: its behaviour when `perf-counts.json` is missing or malformed is not shown.",
         "Which layout paths `PerfCountHarnessTests` instruments is not visible in the excerpts."
       ],
-      "purpose": "Without this job a PR could merge a complexity regression in the hot pure layout paths (the workflow's example is O(n)→O(n²)) unnoticed, and the person running Portal would pay for it in slower layout. An integer op count on fixed inputs is deterministic on any runner, so the team gets a regression signal without timing flake. Reading the ceiling from base stops a PR from raising `perf-baseline.json` to wave its own regression through. Constant-factor slowdowns are left to the `Tests` hang gate.",
+      "purpose": "Without this job a PR could merge a complexity regression in the hot pure layout paths (the workflow's example is O(n)\u2192O(n\u00b2)) unnoticed, and the person running Portal would pay for it in slower layout. An integer op count on fixed inputs is deterministic on any runner, so the team gets a regression signal without timing flake. Reading the ceiling from base stops a PR from raising `perf-baseline.json` to wave its own regression through. Constant-factor slowdowns are left to the `Tests` hang gate.",
       "source_revision": "f3c6f4dc04619512eda01c262640a0fec6a769df",
       "summary": "The `performance` job of `ratchet.yml` checks out full history on `macos-26`, runs `swift test -Xswiftc -DPERF_COUNTERS --filter PerfCountHarnessTests` to write `perf-counts.json`, then runs `scripts/check-perf-ratchet.py` against the base branch's `perf-baseline.json`. Green means no counter exceeds its base ceiling. It always uploads the snapshot as `perf-counts`."
     },
@@ -3569,12 +3573,12 @@
         {
           "line": 20,
           "path": "scripts/check-metrics-ratchet.py",
-          "text": "FLOOR  — per-category site counts in the CURRENT build must not exceed the"
+          "text": "FLOOR  \u2014 per-category site counts in the CURRENT build must not exceed the"
         },
         {
           "line": 26,
           "path": "scripts/check-metrics-ratchet.py",
-          "text": "PATCH  — no warning site may sit on a line this PR ADDED. Added lines come"
+          "text": "PATCH  \u2014 no warning site may sit on a line this PR ADDED. Added lines come"
         }
       ],
       "fields": {
@@ -3674,7 +3678,7 @@
         {
           "line": 162,
           "path": ".github/workflows/testflight.yml",
-          "text": "# ── macOS Notarized Build (needs Developer ID cert, disabled for now) ──"
+          "text": "# \u2500\u2500 macOS Notarized Build (needs Developer ID cert, disabled for now) \u2500\u2500"
         },
         {
           "line": 166,
@@ -4112,7 +4116,7 @@
         "Whether `eventStream` subscribers can fall behind is unsettled; `PassthroughSubject` shows no buffering.",
         "Whether the `promptBreakdown` mock fallback is still reachable from a shipping gateway is not shown."
       ],
-      "purpose": "Gives the person running Portal one live connection through which every screen chats with and operates a Hermes gateway. Chat orchestration sees only the normalized `GatewayEvent` stream behind the `AgentBackend` seam, so a second backend can sit behind the same UI. A dropped link recovers and resumes the session instead of ending the conversation, while a genuinely dead host exhausts its attempts and stops with an error the user can act on rather than an endless \"Connecting…\".",
+      "purpose": "Gives the person running Portal one live connection through which every screen chats with and operates a Hermes gateway. Chat orchestration sees only the normalized `GatewayEvent` stream behind the `AgentBackend` seam, so a second backend can sit behind the same UI. A dropped link recovers and resumes the session instead of ending the conversation, while a genuinely dead host exhausts its attempts and stops with an error the user can act on rather than an endless \"Connecting\u2026\".",
       "source_revision": "212038fc9b999b724d10d30520b714bf505bd19e",
       "summary": "`GatewayClient` is the Hermes WebSocket JSON-RPC client and `URLSessionWebSocketDelegate`. It pairs `call` requests with replies via an `NSLock`-guarded `pendingRequests` table, pings every 15s and publishes `connectionState` and `lastPingRTT`. Events fan out on `eventStream`; late replies are named on `lateResponses`. It reconnects with capped backoff and keeps `lastSessionKey` for resume."
     },
@@ -4127,7 +4131,7 @@
         {
           "line": 14,
           "path": "Sources/Portal/Services/FileDownloadManager.swift",
-          "text": "/// Maps attachment UUID → in-flight download state. Entries are removed once"
+          "text": "/// Maps attachment UUID \u2192 in-flight download state. Entries are removed once"
         },
         {
           "line": 29,
@@ -4510,42 +4514,47 @@
           "text": "@ObservedObject private var store = ArtifactStore.shared"
         },
         {
-          "line": 26,
+          "line": 30,
+          "moved_from": 26,
           "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
           "text": "@AppStorage(\"artifactViewMode\") private var viewMode: ViewMode = .list"
         },
         {
-          "line": 51,
+          "line": 55,
+          "moved_from": 51,
           "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
           "text": ".task { await store.pull() }"
         },
         {
-          "line": 54,
+          "line": 58,
+          "moved_from": 54,
           "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
           "text": ".onChange(of: store.sortedArtifactIDs) { _, newIDs in"
         },
         {
-          "line": 62,
+          "line": 66,
+          "moved_from": 62,
           "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
           "text": "ArtifactExpandedOverlay(artifact: artifact) {"
         },
         {
-          "line": 89,
+          "line": 93,
+          "moved_from": 89,
           "path": "Sources/Portal/Views/ArtifactCanvasView.swift",
           "text": "Task { await store.pull() }"
         }
       ],
       "fields": {
         "entry_triggers": [
-          "trigger-c3ea65621612",
+          "trigger-3672ef6e6bdb",
+          "trigger-569bdfed6bf4",
+          "trigger-5ccb880b41db",
           "trigger-5e92e085a061",
           "trigger-75858bbdea6a",
-          "trigger-bf26c42abbed",
-          "trigger-a93659e31ac0",
           "trigger-871392dd1c03",
-          "trigger-569bdfed6bf4",
-          "trigger-3672ef6e6bdb",
-          "trigger-5ccb880b41db"
+          "trigger-a93659e31ac0",
+          "trigger-bf26c42abbed",
+          "trigger-c3ea65621612"
         ],
         "owns_state_in": [
           "state:artifact-intents:ArtifactStore.idempotencyKeys",
@@ -4553,26 +4562,23 @@
           "state:artifact-intents:ArtifactStore.queryTasks",
           "state:artifact-intents:ArtifactStore.sortedArtifactsCache",
           "store:artifact-intents:ArtifactQueryStateStore",
-          "store:local-services:ArtifactCommentStore",
-          "store:local-services:ArtifactSharingStore",
           "subscriber:ArtifactStore"
         ]
       },
       "key": "page:artifacts",
       "kind": "page",
-      "model": "us.anthropic.claude-fable-5-2",
+      "model": "manual-source-review",
       "open_questions": [
         "Where `ArtifactListRow` calls `remove`, `ArtifactShareControl` calls `setShared` and `ArtifactMaintenanceSection` calls `setMaintainers` is outside the excerpt.",
         "Why `ArtifactDetailBody` calls `setGatewayClient` and `refreshJobs` on `CronListViewModel` is not visible in the excerpt.",
-        "`ArtifactCommentStore`, `ArtifactSharingStore` and `ArtifactQueryStateStore` are members but do not appear in the excerpt; their role on this page is not shown.",
         "`canvasBody`, `listBody` and `reconcileLayout` are truncated, so how the layout is persisted under `artifactCanvasLayout.v1` is not shown."
       ],
       "purpose": "The architecture spec calls a living artifact a named, persistent object the agent maintains across turns and sessions, one that accumulates revisions and may carry its own verbs. This page gives the person running Portal a standing place to browse those objects outside the conversation that made them, resync them, and open one full-screen as a control surface. Without it they would have no home to be found and acted on; that consequence is inferred from the code.",
-      "source_revision": "9c343170ea00bf7943efd36a55b293112ec1594b",
+      "source_revision": "dc6fbdd108f0f827ebc7e4fe14b7dc53cd2acdc5",
       "summary": "`ArtifactCanvasView` roots the Artifacts page. It observes `ArtifactStore.shared`, refreshes from the gateway, shows an empty state or a list or canvas selected by `viewMode`, filters the list with persistent folder tabs, and opens a chosen living artifact through `ArtifactExpandedOverlay`."
     },
     {
-      "cited_hash": "96f8b98b448dde821f8e3b8fe3b7d4119f28294ab872c1081c4446b6ab4e142e",
+      "cited_hash": "83f7af18e5907def0d728d884d6b503b05c8637662c858f8774d228d7e2d964a",
       "evidence": [
         {
           "line": 11,
@@ -4585,12 +4591,23 @@
           "text": "/// `SessionChatCanvas` (its default layout is a single full-width"
         },
         {
+          "line": 3,
+          "path": "Sources/Portal/Views/PrivateChatThreadView.swift",
+          "text": "internal struct PrivateChatThreadView: View {"
+        },
+        {
+          "line": 3,
+          "path": "Sources/Portal/Views/PrivateChatView.swift",
+          "text": "internal struct PrivateChatView: View {"
+        },
+        {
           "line": 7,
           "path": "Sources/Portal/Views/SessionListView.swift",
           "text": "struct SessionListView: View {"
         },
         {
-          "line": 26,
+          "line": 31,
+          "moved_from": 26,
           "path": "Sources/Portal/Views/SessionListView.swift",
           "text": "private func isCurrent(_ session: Session) -> Bool {"
         }
@@ -4598,37 +4615,18 @@
       "fields": {
         "entry_triggers": [
           "trigger-047cc395d5c3",
-          "trigger-a328ad1cf64e",
-          "trigger-0ad0279ad91b",
-          "trigger-5cdfaf4439a5",
+          "trigger-199d37cbbe91",
+          "trigger-219f0bacd603",
           "trigger-27b4c21b180c",
-          "trigger-113a19891e6a",
           "trigger-3d44a149cb62",
           "trigger-3ec14251aac9",
           "trigger-62a7062d5d87",
-          "trigger-fccdb1f7fa05",
-          "trigger-219f0bacd603",
-          "trigger-e3a69dc8838d",
-          "trigger-9a9139367acb",
-          "trigger-80e553a73c7a",
-          "trigger-cb87778872c2",
-          "trigger-c5a0ed1e386e",
-          "trigger-982e3e8d3be4",
+          "trigger-8c2f8b8ef9e5",
           "trigger-9a79ee75befc",
-          "trigger-9ffcd49f8741",
-          "trigger-3d328cb3a3e0",
-          "trigger-c153e2c88893",
-          "trigger-c1b98c0d77a1",
+          "trigger-a43d92b48968",
           "trigger-cd8bfc7995ee",
-          "trigger-aaf522a5e495",
           "trigger-d35b0894366b",
-          "trigger-e0dbdf31e6d1",
-          "trigger-e33b7d607755",
-          "trigger-bf3f15f6c38b",
-          "trigger-e3c3eb5a4619",
-          "trigger-ce0f7a17fac5",
-          "trigger-73598ed6c97b",
-          "trigger-0fb07679cff3"
+          "trigger-e33b7d607755"
         ],
         "owns_state_in": [
           "caller:chat-state:ChatViewModel",
@@ -4644,6 +4642,7 @@
           "store:chat-ui:LongResponseDocumentCache",
           "store:chat-ui:MarkdownParseCache",
           "store:domain-models:DelegationBatchHistoryStore",
+          "store:domain-models:PrivateChatThreadStore",
           "store:domain-models:SessionRunHistoryStore",
           "store:local-services:LocalModelInventory",
           "subscriber:SpawnTreeStore"
@@ -4651,15 +4650,15 @@
       },
       "key": "page:chat",
       "kind": "page",
-      "model": "us.anthropic.claude-fable-5-1",
+      "model": "manual-source-review",
       "open_questions": [
         "The `SessionChatCanvas` layout described in the `ChatView` comment is not in the bounded files.",
         "The excerpts do not show how `MLXLocalChatEngine` or `MLXReasoningSummarizer` are reached from `ChatView`; the local-discussion triggers on `ChatInputBar` are the only hint.",
         "`CronSessionView` is a mechanical root of this page but no excerpt shows it; how it relates to `ChatView` is unsettled."
       ],
       "purpose": "This is where the person running Portal talks to the agent: sending prompts, answering clarifications, switching models, using voice, and moving between sessions. The glossary explains `ChatViewModel` consumes an `AgentBackend` so a second platform can sit behind the same chat UI, and keeps per-session runtime state so switching sessions restores messages without a refetch. Without this page the gateway's agent surface has no conversational front.",
-      "source_revision": "570a8cf12cc1b6c4a976005ef9d30e1cd85bfb59",
-      "summary": "`ChatView` renders the active conversation against `ChatViewModel`, reading `SettingsViewModel`, `PersonaManager`, `GatewayCapabilitiesStore` and `TTSService` from the environment. It tracks scroll distance below the fold, skin, artifact promotion, a thought graph and quiz sheets, and owns input focus on macOS. `SessionListView` lists sessions in tiers and matches the current row by either ID."
+      "source_revision": "dc6fbdd108f0f827ebc7e4fe14b7dc53cd2acdc5",
+      "summary": "Portal opens to private chat. `PrivateChatView` shows roots and `PrivateChatThreadView` presents replies in the selected thread. `ChatView` still displays full execution transcripts and can expand their thought graph."
     },
     {
       "cited_hash": "8fef3b65e21ffd0c29089c3fd46050015a1f5ae492c731adb022e1cc6064acab",
@@ -4964,19 +4963,18 @@
           "trigger-f3d7fa425e81"
         ],
         "owns_state_in": [
-          "provider:operations-state:SettingsViewModel",
-          "store:local-services:KeychainStore"
+          "provider:operations-state:SettingsViewModel"
         ]
       },
       "key": "page:launch",
       "kind": "page",
-      "model": "anthropic/claude-opus-5.5",
+      "model": "manual-source-review",
       "open_questions": [
         "How `SettingsViewModel` uses `KeychainStore` at launch is not shown; the excerpts cover only the `App` roots.",
         "`GatewayClientWrapper`, `CelebrationManager` and `XAuthService` are also created at launch, but no trigger is listed for them."
       ],
       "purpose": "The system spec says the Portal application owns presentation, local state and persistence. These roots build that state once at launch so every screen sees the same settings, sessions and gateway connection, including the gateway URL and key that the installer docs say Portal keeps in Keychain. On macOS, code comments say the root keeps the app running after the last window closes so notifications still appear. Without these roots no shared state is created or injected.",
-      "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
+      "source_revision": "dc6fbdd108f0f827ebc7e4fe14b7dc53cd2acdc5",
       "summary": "`PortalAppIOS` and `PortalAppMac` are the two `App` entry points. Each creates its shared `@StateObject` instances, including `SettingsViewModel`, starts notification, perf, log-sink and session-health services in `init`, and injects the objects into `ContentView`. The macOS root also declares a `Settings` scene, a `MenuBarExtra` and a `Capture Diagnostics Now` command."
     },
     {
@@ -5114,7 +5112,7 @@
         "How `PushRegistrationService` and `SessionMetaSyncService` are driven from settings is not shown.",
         "The excerpt is truncated, so where `GatewayRestartSection` and `SystemPromptSection` sit in the gateway pane is not shown."
       ],
-      "purpose": "The README and gateway-setup docs point the person running Portal here to add or switch gateways (`Settings → Connection → Saved Gateways`). The diagnostics docs point here for the sampling interval and `Capture Diagnostics Now`. The attached restart and system-prompt triggers suggest the page is also where an operator recovers or tunes a gateway (inferred). Without it there is no in-app way to manage gateway connections.",
+      "purpose": "The README and gateway-setup docs point the person running Portal here to add or switch gateways (`Settings \u2192 Connection \u2192 Saved Gateways`). The diagnostics docs point here for the sampling interval and `Capture Diagnostics Now`. The attached restart and system-prompt triggers suggest the page is also where an operator recovers or tunes a gateway (inferred). Without it there is no in-app way to manage gateway connections.",
       "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
       "summary": "`SettingsView` is a settings screen driven by a sidebar. Its `SidebarItem` enum lists the app sections (appearance, notifications, celebrations, speech, diagnostics, X) plus one `.gateway(SavedGateway)` entry per saved gateway. It reads `SettingsViewModel`, `GatewayCapabilitiesStore` and `GatewayClientWrapper`. On macOS, if the selected gateway is deleted, the selection falls back to appearance."
     },
@@ -5229,7 +5227,7 @@
         "The excerpt does not show how `syncActiveGateway()` reaches `GatewayClient`. The edge is mechanical, via `GatewayClientWrapper`.",
         "The excerpt is truncated before the end of `init`, so saved-gateway migration and `persistGateways` are not shown."
       ],
-      "purpose": "It lets the person running Portal choose which gateway the app connects to, keep several saved ones (`Settings → Connection → Saved Gateways` per `docs/gateway-setup.md`), and have them survive relaunch. Without it, a refused Keychain read could be mistaken for an empty store and overwrite saved gateways with localhost. The safeguard rationale is inferred from code comments.",
+      "purpose": "It lets the person running Portal choose which gateway the app connects to, keep several saved ones (`Settings \u2192 Connection \u2192 Saved Gateways` per `docs/gateway-setup.md`), and have them survive relaunch. Without it, a refused Keychain read could be mistaken for an empty store and overwrite saved gateways with localhost. The safeguard rationale is inferred from code comments.",
       "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
       "summary": "`SettingsViewModel` is an `ObservableObject` holding Portal's connection and preference state. It publishes `gatewayURL`, `apiKey`, `savedGateways`, `activeGatewayID` and the celebration and MLX toggles. It writes the URL and key through `KeychainStore` and other values to `UserDefaults`. Its `init` reads Keychain outcomes and sets `hasUnreadableStoredHarness`."
     },
@@ -6170,7 +6168,7 @@
         {
           "line": 74,
           "path": "Sources/Portal/Services/CurriculumStore.swift",
-          "text": "/// Every persisted course, newest first — the order the Learning page shows."
+          "text": "/// Every persisted course, newest first \u2014 the order the Learning page shows."
         },
         {
           "line": 98,
@@ -6233,7 +6231,7 @@
         {
           "line": 29,
           "path": "Sources/Portal/Services/KeychainStore.swift",
-          "text": "/// these, and \"must not\" was previously only a convention — which failed:"
+          "text": "/// these, and \"must not\" was previously only a convention \u2014 which failed:"
         },
         {
           "line": 44,

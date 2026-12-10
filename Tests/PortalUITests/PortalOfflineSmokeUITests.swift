@@ -71,7 +71,8 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         continueAfterFailure = false
         guard let endpoint = ProcessInfo.processInfo.environment["PORTAL_CHAT_FIXTURE_URL"],
               URL(string: endpoint)?.host == "127.0.0.1" else {
-            throw XCTSkip("Run with the dedicated loopback chat fixture")
+            XCTFail("Run with the dedicated loopback chat fixture")
+            return
         }
         let application = XCUIApplication()
         application.launchArguments = ["--uitest"]
@@ -134,7 +135,8 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         continueAfterFailure = false
         guard let endpoint = ProcessInfo.processInfo.environment["PORTAL_BUSY_THREAD_FIXTURE_URL"],
               URL(string: endpoint)?.host == "127.0.0.1" else {
-            throw XCTSkip("Run with the dedicated loopback busy-thread fixture")
+            XCTFail("Run with the dedicated loopback busy-thread fixture")
+            return
         }
         let app = XCUIApplication()
         app.launchArguments = ["--uitest"]

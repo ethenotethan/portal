@@ -225,6 +225,18 @@ jobs:
             -resultBundlePath "$RESULT_BUNDLE" \
             2>&1 | tee "$RUNNER_TEMP/ios-ui-offline-smoke.log" | xcpretty
 
+      - name: Run private chat home and busy thread against loopback fixtures
+        working-directory: portal
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/portal-chat-ui-venv"
+          python="$RUNNER_TEMP/portal-chat-ui-venv/bin/python"
+          "$python" -m pip install 'websockets==15.0.1'
+          TMPDIR="$RUNNER_TEMP" "$python" scripts/verify-chat-home-ui.py "$SIM_ID" \
+            --derived-data "$RUNNER_TEMP/portal-chat-ui-build" 2>&1 | tee "$RUNNER_TEMP/ios-ui-chat-home.log"
+          TMPDIR="$RUNNER_TEMP" "$python" scripts/verify-chat-home-ui.py "$SIM_ID" --busy-only \
+            --derived-data "$RUNNER_TEMP/portal-chat-ui-build" 2>&1 | tee "$RUNNER_TEMP/ios-ui-chat-busy.log"
+
       - name: Run local-Hermes gateway smoke test
         if: always()
         working-directory: portal
@@ -288,6 +300,9 @@ jobs:
             ${{ runner.temp }}/PortalE2ETests.xcresult
             ${{ runner.temp }}/build-ios-simulator.log
             ${{ runner.temp }}/ios-ui-offline-smoke.log
+            ${{ runner.temp }}/ios-ui-chat-home.log
+            ${{ runner.temp }}/ios-ui-chat-busy.log
+            ${{ runner.temp }}/portal-chat-home-*/ChatHome.xcresult
             ${{ runner.temp }}/ios-ui-local-gateway-smoke.log
             ${{ runner.temp }}/ios-e2e-tests.log
             ${{ runner.temp }}/hermes-ci-home/logs/api-server.log

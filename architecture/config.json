@@ -348,7 +348,7 @@
   "pages": {
     "shell": ["ContentView"],
     "items": [
-      {"id": "chat", "label": "Main chat view", "roots": ["ChatView", "SessionListView", "CronSessionView"],
+      {"id": "chat", "label": "Main chat view", "roots": ["PrivateChatView", "PrivateChatThreadView", "ChatView", "SessionListView", "CronSessionView"],
        "namespaces": ["prompt", "messages", "model", "clarify", "approval", "execute", "image", "interrupt", "voice"],
        "components": ["chat-ui", "chat-state", "thought-graph-ui"]},
       {"id": "settings", "label": "Settings", "roots": ["SettingsView"], "namespaces": ["config", "gateway"], "components": ["app-shell"]},
@@ -360,7 +360,7 @@
       {"id": "learning", "label": "Learning", "roots": ["LearningDashboardView"], "namespaces": ["learning"]},
       {"id": "graphs", "label": "Graphs", "roots": ["GraphsView"], "namespaces": ["wiki", "code"], "components": ["wiki-ui", "wiki-state", "wiki-sources"]},
       {"id": "files", "label": "Files", "roots": ["FilesBrowserView"], "namespaces": ["files"]},
-      {"id": "artifacts", "label": "Artifacts", "roots": ["ArtifactCanvasView"], "namespaces": ["artifact"], "components": ["artifact-intents", "artifact-ui"]}
+      {"id": "artifacts", "label": "Artifacts", "roots": ["ArtifactCanvasView", "ArtifactsPane"], "namespaces": ["artifact"], "components": ["artifact-intents", "artifact-ui"]}
     ]
   },
   "launch": {
