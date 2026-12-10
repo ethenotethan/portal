@@ -114,6 +114,13 @@ internal struct FormattingPromptTests {
         #expect(prompt.contains("PRESERVE THE USER'S OWN"))
     }
 
+    @Test("requires a direct artifact link after successful create or update")
+    internal func requiresArtifactCompletionLink() {
+        #expect(prompt.contains("[Open <artifact title>](hermesnative://artifact/<percent-encoded artifact id>)"))
+        #expect(prompt.contains("Use the exact id returned"))
+        #expect(prompt.contains("Do not build the destination from"))
+    }
+
     @Test("teaches the native blueprint fence and placement contract")
     internal func teachesBlueprints() {
         #expect(prompt.contains("```blueprint"))

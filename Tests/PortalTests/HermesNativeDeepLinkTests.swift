@@ -23,6 +23,11 @@ internal struct HermesNativeDeepLinkTests {
         return nil
     }
 
+    private func artifactID(_ link: PortalDeepLink?) -> String? {
+        if case let .artifact(id) = link { return id }
+        return nil
+    }
+
     // MARK: - Parsing (URL -> case)
 
     @Test("Parses the three known hosts")
@@ -30,6 +35,7 @@ internal struct HermesNativeDeepLinkTests {
         #expect(isNewSession(PortalDeepLink(url: URL(string: "hermesnative://new-session")!)))
         #expect(isActivity(PortalDeepLink(url: URL(string: "hermesnative://activity")!)))
         #expect(sessionID(PortalDeepLink(url: URL(string: "hermesnative://session/abc123")!)) == "abc123")
+        #expect(artifactID(PortalDeepLink(url: URL(string: "hermesnative://artifact/bkk-life")!)) == "bkk-life")
     }
 
     @Test("Rejects a foreign or missing scheme")
@@ -56,6 +62,23 @@ internal struct HermesNativeDeepLinkTests {
         #expect(PortalDeepLink(url: URL(string: "hermesnative://session/")!) == nil)
     }
 
+    @Test("An artifact link with no persisted id is not a valid link")
+    internal func artifactRequiresID() {
+        #expect(PortalDeepLink(url: URL(string: "hermesnative://artifact")!) == nil)
+        #expect(PortalDeepLink(url: URL(string: "hermesnative://artifact/")!) == nil)
+    }
+
+    @Test("an artifact request waits for the exact persisted id")
+    internal func artifactRequestWaitsForPersistence() {
+        #expect(ArtifactOpenRequest.resolvedRequestedID("bkk-life", availableIDs: []) == nil)
+        #expect(
+            ArtifactOpenRequest.resolvedRequestedID(
+                "bkk-life",
+                availableIDs: ["other", "bkk-life"]
+            ) == "bkk-life"
+        )
+    }
+
     @Test("Session id is the first non-slash path component")
     internal func sessionTakesFirstPathComponent() {
         #expect(sessionID(PortalDeepLink(url: URL(string: "hermesnative://session/first/second")!)) == "first")
@@ -68,6 +91,7 @@ internal struct HermesNativeDeepLinkTests {
         #expect(PortalDeepLink.newSession.url?.absoluteString == "hermesnative://new-session")
         #expect(PortalDeepLink.activity.url?.absoluteString == "hermesnative://activity")
         #expect(PortalDeepLink.session("abc123").url?.absoluteString == "hermesnative://session/abc123")
+        #expect(PortalDeepLink.artifact("bkk-life").url?.absoluteString == "hermesnative://artifact/bkk-life")
     }
 
     @Test("An xOAuth link builds no URL — XAuthService owns the live callback URL")
@@ -96,5 +120,7 @@ internal struct HermesNativeDeepLinkTests {
         #expect(isActivity(PortalDeepLink.activity.url.flatMap(PortalDeepLink.init(url:))))
         let recovered = PortalDeepLink.session("abc123").url.flatMap(PortalDeepLink.init(url:))
         #expect(sessionID(recovered) == "abc123")
+        let recoveredArtifact = PortalDeepLink.artifact("Bangkok life #1").url.flatMap(PortalDeepLink.init(url:))
+        #expect(artifactID(recoveredArtifact) == "Bangkok life #1")
     }
 }
