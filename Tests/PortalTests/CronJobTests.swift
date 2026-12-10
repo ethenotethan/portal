@@ -68,4 +68,18 @@ internal struct CronJobTests {
         #expect(job(preview: "Build the report...", prompt: "Build the report...").isPromptTruncated)
         #expect(!job(preview: "Build the report...", prompt: "Build the report and publish it").isPromptTruncated)
     }
+
+    @Test("full prompts match only exact or non-empty truncated previews")
+    internal func previewMatching() {
+        let full = "Build the report and publish it"
+
+        #expect(CronJob.previewMatches(full: full, preview: nil))
+        #expect(CronJob.previewMatches(full: full, preview: full))
+        #expect(CronJob.previewMatches(full: full, preview: "Build the report..."))
+        #expect(CronJob.previewMatches(full: full, preview: "Build the report…"))
+        #expect(!CronJob.previewMatches(full: full, preview: "Build another report"))
+        #expect(!CronJob.previewMatches(full: full, preview: "Publish the report..."))
+        #expect(!CronJob.previewMatches(full: full, preview: "..."))
+        #expect(!CronJob.previewMatches(full: full, preview: "…"))
+    }
 }
