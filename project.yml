@@ -40,7 +40,7 @@ targets:
     sources:
       - path: Sources/Portal
       - path: App/MacApp.swift
-    dependencies:
+    dependencies: &portalPackages
       - package: Highlightr
       - package: BeautifulMermaid
       - package: mlx-swift-lm
@@ -158,7 +158,43 @@ targets:
         DEVELOPMENT_TEAM: $(DEVELOPMENT_TEAM)
         GENERATE_INFOPLIST_FILE: YES
 
+  # Isolated native hosts for real-backend UI qualification. These deliberately
+  # do not construct normal settings, touch Keychain, or request notifications.
+  PortalCommitmentQualificationMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/Portal
+      - path: Tests/CommitmentQualification
+    dependencies: *portalPackages
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ethenotethan.Portal.commitments.qualification.mac
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_IDENTITY: "-"
+  PortalCommitmentQualificationIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/Portal
+      - path: Tests/CommitmentQualification
+    dependencies: *portalPackages
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ethenotethan.Portal.commitments.qualification.ios
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        CODE_SIGN_IDENTITY: "-"
+
 schemes:
+  PortalCommitmentQualificationMac:
+    build:
+      targets:
+        PortalCommitmentQualificationMac: all
+  PortalCommitmentQualificationIOS:
+    build:
+      targets:
+        PortalCommitmentQualificationIOS: all
   Portal:
     build:
       targets:

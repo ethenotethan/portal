@@ -1,5 +1,6 @@
 // swift-tools-version: 6.1
 import PackageDescription
+import Foundation
 
 let package = Package(
     name: "Portal",
@@ -51,3 +52,15 @@ let package = Package(
         ),
     ]
 )
+
+// Live cross-repository qualification is a separate opt-in target, not a
+// conditionally disabled test in the normal suite (the skipped-test ratchet
+// intentionally rejects new disabled tests). The orchestration script always
+// supplies both phase and isolated URL before invoking SwiftPM.
+if ProcessInfo.processInfo.environment["COMMITMENT_E2E_PHASE"] != nil {
+    package.targets.append(.testTarget(
+        name: "PortalCommitmentIntegrationTests",
+        dependencies: ["Portal"],
+        path: "Integration/Commitments"
+    ))
+}

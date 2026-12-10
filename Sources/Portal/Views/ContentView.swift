@@ -538,11 +538,7 @@ internal struct ContentView: View {
             if presented { cronRunStore.markAllCronRunsRead() }
         }
         .sheet(isPresented: $showActivitySheet) {
-            ActivityInboxView(viewModel: activityInbox, onOpenSession: { sessionID in
-                showActivitySheet = false
-                selectedTab = 0
-                sessionList.selectSession(id: sessionID)
-            })
+            CommitmentAttentionView(viewModel: activityInbox, onOpenSession: openCommitmentSource)
             .presentationDetents([.large])
         }
         .sheet(isPresented: $showLiveSessions) {
@@ -1174,10 +1170,7 @@ internal struct ContentView: View {
             }
 
             if showActivitySheet {
-                ActivityInboxView(viewModel: activityInbox, onOpenSession: { sessionID in
-                    showActivitySheet = false
-                    sessionList.selectSession(id: sessionID)
-                })
+                CommitmentAttentionView(viewModel: activityInbox, onOpenSession: openCommitmentSource)
                     .environmentObject(gatewayClientWrapper)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.background)
@@ -1611,6 +1604,23 @@ spawnTreeStore.subscribe(to: client)
         guard let sid = chatViewModel.currentSessionID,
               newTitle != oldTitle else { return }
         sessionList.updateSessionTitle(id: sid, title: newTitle)
+    }
+
+    /// A durable source may no longer be in the paginated sidebar. Resume its
+    /// real transcript directly, with the chat pipeline's normal switch fence.
+    private func openCommitmentSource(_ sourceID: String) {
+        revealChatSurface()
+        chatViewModel.setGatewayClient(gatewayClientWrapper.client)
+        let generation = chatViewModel.beginSwitchToSession(key: sourceID)
+        Task {
+            guard await chatViewModel.resumeSession(key: sourceID, generation: generation) else { return }
+            if let runtimeID = chatViewModel.currentSessionID {
+                chatViewModel.bindRuntimeSession(displayID: sourceID, runtimeID: runtimeID)
+                spawnTreeStore.bindRuntimeSession(displayID: sourceID, runtimeID: runtimeID)
+            }
+            _ = resolveAndSelectSession(sourceID)
+            pushOwnedSessionOnIOS(sourceID)
+        }
     }
 
     private func switchToSession(from notification: Notification) {
