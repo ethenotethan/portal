@@ -277,6 +277,9 @@ final class ChatViewModel: ObservableObject {
     /// clicked into it (which republished the flag) — the live dot went dark on
     /// sessions that were very much alive.
     @Published internal private(set) var streamingSessionIDs: Set<String> = []
+    @Published internal private(set) var privateThreadReplies: [String: Int] = [:]
+    private var privateThreadSessions: Set<String> = []
+    private var freshThreadRuntimes: Set<String> = []
     @Published var isSessionReady: Bool = false
     @Published var currentModel: String = ""
     /// Live model inventory from the gateway's model.options RPC. nil until
@@ -760,6 +763,7 @@ final class ChatViewModel: ObservableObject {
         pendingVisibleEventFlush?.cancel()
         pendingVisibleEventFlush = nil
         gatewayClient = client
+        freshThreadRuntimes.removeAll()
 
         // Subscribe to gateway events. Events are multiplexed over one app-level
         // WebSocket, so only apply events whose session_id matches this chat's
@@ -771,8 +775,9 @@ client.eventStream
             .collect(.byTimeOrCount(RunLoop.main, .milliseconds(32), 30))
             .sink { [weak self] batch in
                 DispatchQueue.main.async {
+                    guard let self, self.gatewayClient === client else { return }
                     for (event, eventSessionID) in batch {
-                        self?.handleEvent(event, eventSessionID: eventSessionID)
+                        self.handleEvent(event, eventSessionID: eventSessionID)
                     }
                 }
             }
@@ -811,6 +816,7 @@ client.eventStream
         case .connected:
             error = nil
         case .reconnecting:
+            freshThreadRuntimes.removeAll()
             error = nil
             needsGatewayResume = true
             reconnectObservedAt = Date()
@@ -821,6 +827,7 @@ client.eventStream
                 avatarState = .thinking
             }
         case .error(let msg):
+            freshThreadRuntimes.removeAll()
             error = msg
             if sessionID == nil {
                 isSessionReady = false
@@ -843,6 +850,8 @@ client.eventStream
             if hadLiveTurn {
                 avatarState = .error
             }
+        case .disconnected:
+            freshThreadRuntimes.removeAll()
         default:
             break
         }
@@ -1017,6 +1026,9 @@ client.eventStream
         gatewayClient = nil
         sessionSwitchGeneration += 1
         sessionStates.removeAll()
+        freshThreadRuntimes.removeAll()
+        privateThreadSessions.removeAll()
+        privateThreadReplies = [:]
         stableSessionByGatewayID.removeAll()
         gatewayIDByStableSession.removeAll()
         lastLiveEventAt.removeAll()
@@ -1154,6 +1166,16 @@ client.eventStream
     /// history and makes the running session look like it disappeared.
     func bindRuntimeSession(displayID: String, runtimeID: String) {
         guard !displayID.isEmpty, !runtimeID.isEmpty else { return }
+        if displayID != runtimeID {
+            if pendingVisibleDeltaOwner == runtimeID { flushPendingVisibleEventDeltas() }
+            if let buffer = backgroundTurnBuffers.removeValue(forKey: runtimeID) {
+                backgroundTurnBuffers[displayID] = buffer
+            }
+            if privateThreadSessions.remove(runtimeID) != nil { privateThreadSessions.insert(displayID) }
+            if let replies = privateThreadReplies.removeValue(forKey: runtimeID) {
+                privateThreadReplies[displayID] = replies
+            }
+        }
         stableSessionByGatewayID[runtimeID] = displayID
         gatewayIDByStableSession[displayID] = runtimeID
 
@@ -2100,8 +2122,28 @@ client.eventStream
         for message in local { localByRole[message.role, default: []].append(message) }
         var cursor: [ChatMessage.Role: Int] = [:]
 
+        let gatewayWorkerIDs = Set(gateway.flatMap { $0.attachedRuns.map(\.id) })
+        var cachedRuns: [String: [AttachedRun]] = [:]
+        if !gatewayWorkerIDs.isEmpty {
+            for message in local {
+                for run in message.attachedRuns where gatewayWorkerIDs.contains(run.id) {
+                    cachedRuns[run.id, default: []].append(run)
+                }
+            }
+        }
+
         var merged = gateway
         for i in merged.indices {
+            // The gateway owns placement and routing. Cache details can move
+            // from the old assistant shell only with an exact worker/child match.
+            for j in merged[i].attachedRuns.indices {
+                let locator = merged[i].attachedRuns[j]
+                guard let childID = locator.childSessionID,
+                      var cached = cachedRuns[locator.id]?.first(where: { $0.childSessionID == childID && $0.status != .unknown })
+                else { continue }
+                cached.ownerSessionID = locator.ownerSessionID
+                merged[i].attachedRuns[j] = cached
+            }
             let role = merged[i].role
             let idx = cursor[role, default: 0]
             cursor[role] = idx + 1
@@ -2115,6 +2157,12 @@ client.eventStream
             }
             if !localMessage.attachments.isEmpty {
                 merged[i].attachments = localMessage.attachments
+            }
+            // Preserve the legacy cache fallback for workers not in this
+            // transcript, without copying a durable locator onto another row.
+            if role == .assistant, gateway[i].attachedRuns.isEmpty,
+               !localContent.isEmpty, gateway[i].content == localContent {
+                merged[i].attachedRuns = localMessage.attachedRuns.filter { !gatewayWorkerIDs.contains($0.id) }
             }
         }
         return merged
@@ -2168,6 +2216,9 @@ client.eventStream
 
     nonisolated internal static func parseHistoryMessages(_ rawMessages: [[String: AnyCodable]]) -> [ChatMessage] {
         var messages: [ChatMessage] = []
+        var currentAuthoredRow: Int?
+        var replyIndices: [Int: Int] = [:]
+        var runsByAuthoredRow: [Int: [AttachedRun]] = [:]
         var currentToolCalls: [ToolCallRecord] = []
         /// History entries carry no tool_call_id, so the id is synthesized — and
         /// it must be UNIQUE, because it becomes SwiftUI's `ForEach` identity in
@@ -2183,12 +2234,20 @@ client.eventStream
         var toolSequence = 0
 
         for raw in rawMessages {
-            guard let roleStr = raw["role"]?.stringValue else { continue }
+            guard raw["display_kind"]?.stringValue != "hidden",
+                  let roleStr = raw["role"]?.stringValue else { continue }
 
             switch roleStr {
             case "user":
                 let text = raw["text"]?.stringValue ?? ""
                 guard !text.isEmpty else { continue }
+                if raw["display_kind"]?.stringValue != "steer" {
+                    if case .int(let rowID) = raw["row_id"], rowID > 0 {
+                        currentAuthoredRow = rowID
+                    } else {
+                        currentAuthoredRow = nil
+                    }
+                }
                 messages.append(ChatMessage(role: .user, content: text))
 
             case "assistant":
@@ -2207,10 +2266,18 @@ client.eventStream
                 guard !text.isEmpty else { continue }
                 var message = ChatMessage(role: .assistant, content: text, status: "complete")
                 message.attachments = MediaParser.extractAttachments(from: text)
+                if let currentAuthoredRow {
+                    replyIndices[currentAuthoredRow] = messages.count
+                }
                 messages.append(message)
 
             case "tool":
                 let name = raw["name"]?.stringValue ?? "tool"
+                if name == "delegate_task",
+                   case .int(let parentRowID) = raw["parent_turn_row_id"], parentRowID == currentAuthoredRow,
+                   case .array(let links) = raw["attached_runs"] {
+                    restoreWorkerLinks(links, into: &runsByAuthoredRow[parentRowID, default: []])
+                }
                 let context = raw["context"]?.stringValue
                 let toolID = "hist_\(toolSequence)"
                 toolSequence += 1
@@ -2234,7 +2301,28 @@ client.eventStream
             }
         }
 
+        // The authored row is the join key; render once under the last visible reply in that turn.
+        for (rowID, runs) in runsByAuthoredRow {
+            if let index = replyIndices[rowID] {
+                messages[index].attachedRuns = runs
+            }
+        }
         return messages
+    }
+
+    /// Persisted links identify the child conversation, not its lifecycle.
+    nonisolated private static func restoreWorkerLinks(_ links: [AnyCodable], into runs: inout [AttachedRun]) {
+        var seen = Set(runs.map(\.id))
+        for link in links {
+            guard runs.count < 64 else { break }
+            guard case .dictionary(let fields) = link,
+                  case .int(let index) = fields["task_index"], index >= 0,
+                  let id = fields["subagent_id"]?.stringValue, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let childID = fields["child_session_id"]?.stringValue,
+                  !childID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  seen.insert(id).inserted else { continue }
+            runs.append(AttachedRun(id: id, childSessionID: childID, status: .unknown))
+        }
     }
 
     // MARK: - User Input
@@ -2258,8 +2346,101 @@ client.eventStream
         pendingAttachments.removeAll()
     }
 
+    /// Seed an offscreen turn before sending so even tool-less or fast replies
+    /// find their own assistant shell without changing the visible conversation.
+    internal func submitPrivateRoot(_ text: String, runtimeID: String, using client: any AgentBackend) async throws {
+        guard gatewayClient === client, case .connected = client.connectionState else {
+            throw GatewayError.notConnected
+        }
+        let switchFence = sessionSwitchGeneration
+        let key = displaySessionID(for: runtimeID)
+        let root = ChatMessage(role: .user, content: text)
+        let reply = ChatMessage(role: .assistant, content: "", isStreaming: true)
+        privateThreadSessions.insert(key)
+        freshThreadRuntimes.insert(runtimeID)
+        mutateSessionState(for: runtimeID) { state in
+            state.messages = [root, reply]
+            state.sessionTitle = String(text.prefix(60))
+            state.isSessionReady = true
+            state.isStreaming = true
+            state.streamingMessageID = reply.id
+        }
+        ChatHistoryStore.shared.saveMessages([root], forSession: key)
+        await applyEphemeralPrompt(for: runtimeID, using: client)
+        await applyDefaultModel(for: runtimeID, using: client)
+        guard gatewayClient === client, freshThreadRuntimes.contains(runtimeID),
+              case .connected = client.connectionState else { throw GatewayError.notConnected }
+        do {
+            try await client.submitPrompt(sessionID: runtimeID, text: text)
+        } catch {
+            // A late failure belongs to this turn, not whichever tab is selected now.
+            if gatewayClient === client,
+               sessionStates[displaySessionID(for: runtimeID)]?.streamingMessageID == reply.id {
+                applySessionEvent(.error(message: "Couldn’t send this message. Check the connection before trying again."),
+                                  to: runtimeID)
+            }
+            throw error
+        }
+        if switchFence == sessionSwitchGeneration, sessionID == runtimeID { needsGatewayResume = false }
+    }
+
+    internal func selectPrivateThread(key: String, freshRuntime: String?) async -> Bool {
+        privateThreadSessions.insert(key)
+        let generation = beginSwitchToSession(key: key)
+        if let freshRuntime, freshThreadRuntimes.contains(freshRuntime), sessionID == freshRuntime,
+           isStreaming || key == freshRuntime {
+            needsGatewayResume = false
+            return true
+        }
+        return await resumeSession(key: key, generation: generation)
+    }
+
+    internal func invalidatePrivateThreadSelection() { sessionSwitchGeneration += 1 }
+
+    internal func privateThreadActivity(expectedKey: String) -> (messages: [ChatMessage], tools: [ToolCallRecord], live: Bool)? {
+        guard let sessionID, displaySessionID(for: sessionID) == expectedKey else { return nil }
+        let tools = activeToolCalls.values.sorted {
+            let left = $0.startedAt ?? .distantPast
+            let right = $1.startedAt ?? .distantPast
+            return left == right ? $0.id < $1.id : left < right
+        }
+        return (messages, tools, isStreaming)
+    }
+
+    internal var supportsPrivateBusyReplies: Bool { gatewayClient is any PrivateThreadBusyBackend }
+    private var privateBusyRequests: Set<String> = []
+
+    internal func submitPrivateBusyReply(_ draft: String, expectedKey: String,
+                                         action: PrivateThreadBusyAction) async throws -> PrivateThreadBusyReceipt {
+        guard let runtime = sessionID, displaySessionID(for: runtime) == expectedKey,
+              let client = gatewayClient as? any PrivateThreadBusyBackend,
+              case .connected = client.connectionState, !needsGatewayResume else {
+            throw GatewayError.notConnected
+        }
+        guard isStreaming, !isStopping else {
+            throw GatewayError.invalidResponse("The response is no longer running")
+        }
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, privateBusyRequests.insert(runtime).inserted else {
+            throw GatewayError.invalidResponse("No new busy reply to send")
+        }
+        defer { privateBusyRequests.remove(runtime) }
+        // Let the gateway own both operations. A queued turn arrives through
+        // message.start/history, not a second optimistic assistant shell.
+        return try await client.submitBusyReply(sessionID: runtime, text: text, action: action)
+    }
+
+    internal func submitPrivateReply(expectedKey: String, onAccepted: () -> Void = {}) async {
+        guard let sessionID, displaySessionID(for: sessionID) == expectedKey,
+              let client = gatewayClient, case .connected = client.connectionState else { return }
+        privateThreadSessions.insert(expectedKey)
+        await submitPrompt(privateThreadKey: expectedKey, onAccepted: onAccepted)
+    }
+
     /// Send the current input text as a prompt.
-    func submitPrompt() async {
+    internal func submitPrompt() async { await submitPrompt(privateThreadKey: nil) }
+
+    private func submitPrompt(privateThreadKey: String?, onAccepted: () -> Void = {}) async {
         var text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         let attachments = pendingAttachments
 
@@ -2267,7 +2448,7 @@ client.eventStream
         // Strips the command and appends a style note to just this prompt,
         // leaving the session's response style untouched.
         var briefOverride = false
-        if text.hasPrefix("/brief") {
+        if privateThreadKey == nil, text.hasPrefix("/brief") {
             briefOverride = true
             text = text.dropFirst("/brief".count).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else {
@@ -2286,7 +2467,7 @@ client.eventStream
         // ── Curriculum Detection ──
         // Checked before /quiz so the longer command isn't shadowed by a prefix
         // match, and so the course prompt (not the raw text) reaches the agent.
-        if text.hasPrefix("/curriculum") {
+        if privateThreadKey == nil, text.hasPrefix("/curriculum") {
             let topic = text.dropFirst("/curriculum".count).trimmingCharacters(in: .whitespaces)
             guard !topic.isEmpty else {
                 self.error = "Usage: /curriculum <topic>"
@@ -2324,7 +2505,7 @@ client.eventStream
         }
 
         // ── Quiz Mode Detection ──
-        if text.hasPrefix("/quiz") {
+        if privateThreadKey == nil, text.hasPrefix("/quiz") {
             let quizParts = text.dropFirst(5).trimmingCharacters(in: .whitespaces)
             guard !quizParts.isEmpty else {
                 self.error = "Usage: /quiz <topic> [questionCount]"
@@ -2387,11 +2568,19 @@ client.eventStream
             return
         }
 
+        var targetID = sid
         if needsGatewayResume, let sid = sessionID {
             let key = displaySessionID(for: sid)
             log.info("Auto-resume before submit: key=\(key)")
-            if await resumeSession(key: key) {
+            let generation = beginSwitchToSession(key: key)
+            let resumed = await resumeSession(key: key, generation: generation)
+            guard generation == sessionSwitchGeneration, gatewayClient === client else { return }
+            if resumed, let resumedID = sessionID {
+                targetID = resumedID
                 needsGatewayResume = false
+            } else if privateThreadKey != nil {
+                self.error = "Reconnect to this thread before sending a reply."
+                return
             } else if case .connected = client.connectionState {
                 // The resume failed on a LIVE socket, so "connection lost" is a
                 // guess — and a wrong one for a session the gateway can't
@@ -2408,9 +2597,11 @@ client.eventStream
             }
         }
 
+        guard privateThreadKey == nil || !isStreaming else { return }
         inputText = ""
         pendingAttachments = []
         isStreaming = true
+        onAccepted()
         // Agent-loaded skills are per-turn: the previous turn's dynamic loads
         // are already stamped onto its message, and carrying them forward would
         // claim this turn read a skill it hasn't.
@@ -2484,14 +2675,21 @@ client.eventStream
             // (plain completion, no tool loop) so replies come back fast. Typed
             // prompts and one-shot dictation keep the full tool-enabled agent.
             // Backends without a chat path fall back to a normal turn.
-            try await client.submitPrompt(sessionID: sid, text: promptWithSkills, chatMode: isConversationActive)
+            try await client.submitPrompt(sessionID: targetID, text: promptWithSkills,
+                                          chatMode: privateThreadKey == nil && isConversationActive)
             // The gateway accepted a prompt for this session, so it is live and
             // registered — don't re-run the resume gate on the next turn.
-            needsGatewayResume = false
+            if gatewayClient === client, sessionID == targetID { needsGatewayResume = false }
         } catch {
             log.error("Submit failed: \(error.localizedDescription)")
-            self.error = error.localizedDescription
-            finishStreaming(status: "error")
+            guard gatewayClient === client,
+                  sessionStates[displaySessionID(for: targetID)]?.streamingMessageID == assistantMessage.id else { return }
+            if sessionID == targetID {
+                self.error = error.localizedDescription
+                finishStreaming(status: "error")
+            } else {
+                applySessionEvent(.error(message: "Couldn’t send this reply."), to: targetID)
+            }
         }
     }
 
@@ -4015,14 +4213,25 @@ client.eventStream
             }
         case .subagentSpawnRequested, .subagentStart, .subagentComplete,
              .subagentTool, .subagentThinking, .subagentProgress:
-            // Subagent events never mutate chat state — they feed the
-            // thought-graph integrator (which debounces token-rate thinking
-            // publishes itself). Bail before the @Published reassignment and
-            // state-clone machinery below: running that per event fires
-            // objectWillChange on the whole ChatView and pins the main
-            // thread in layout (spinning wheel).
-            if displaySessionID(for: sessionID ?? "") == displayID {
+            let isVisible = displaySessionID(for: sessionID ?? "") == displayID
+            if isVisible {
                 applySubagentEvent(event, toolCalls: state.activeToolCalls)
+            }
+            // Only scoped worker lifecycle/tool frames can update the owning
+            // assistant shell; the high-frequency thinking/progress events
+            // stay off the transcript publish path.
+            if event.updatesAttachedRun, runtimeSessionID(for: displayID) == eventSessionID,
+               let messageID = state.streamingMessageID,
+               let index = state.messages.lastIndex(where: { $0.id == messageID }),
+               AttachedRun.apply(event, to: &state.messages[index].attachedRuns) {
+                for runIndex in state.messages[index].attachedRuns.indices
+                    where state.messages[index].attachedRuns[runIndex].ownerSessionID == nil {
+                    state.messages[index].attachedRuns[runIndex].ownerSessionID = eventSessionID
+                }
+                sessionStates[displayID] = state
+                if isVisible, let visibleIndex = messages.lastIndex(where: { $0.id == messageID }) {
+                    messages[visibleIndex].attachedRuns = state.messages[index].attachedRuns
+                }
             }
             return
         default:
@@ -4177,6 +4386,9 @@ client.eventStream
             state.streamingMessageID = nil
             state.avatarState = .idle
             state.isRemoteTurn = false
+            if privateThreadSessions.contains(displayID) {
+                privateThreadReplies[displayID] = PrivateChatThreads.replyCount(in: state.messages)
+            }
             let runStatus: SessionRunEvent.RunStatus = payload.status == "error" ? .failed : .completed
             SessionRunHistoryStore.shared.recordRunEnd(
                 sessionID: displayID,
@@ -4499,6 +4711,23 @@ client.eventStream
         return pool.max(by: {
             ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast)
         })?.id
+    }
+
+    internal func attachedRunTail(messageID: UUID, run: AttachedRun) async throws -> String? {
+        guard let client = gatewayClient as? GatewayClient,
+              let owner = run.ownerSessionID, canReadAttachedRun(messageID: messageID, run: run) else { return nil }
+        let text = try await client.attachedRunTail(sessionID: owner, workerID: run.id)
+        guard gatewayClient === client, canReadAttachedRun(messageID: messageID, run: run) else { return nil }
+        return text
+    }
+
+    private func canReadAttachedRun(messageID: UUID, run: AttachedRun) -> Bool {
+        guard let sessionID, runtimeSessionID(for: displaySessionID(for: sessionID)) == run.ownerSessionID,
+              streamingMessageID == messageID,
+              let message = messages.last(where: { $0.id == messageID }), message.isStreaming else { return false }
+        return message.attachedRuns.contains {
+            $0.id == run.id && $0.ownerSessionID == run.ownerSessionID && $0.status == .running
+        }
     }
 
     /// Feed a subagent.* event into the thought-graph integrator.

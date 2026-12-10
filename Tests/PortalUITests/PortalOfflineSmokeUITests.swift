@@ -2,6 +2,43 @@ import XCTest
 
 final class PortalOfflineSmokeUITests: XCTestCase {
     @MainActor
+    func testConfiguredLaunchOpensChatWithOptionalNavigation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitest"]
+        // This is a configured UI shell test, not a connection test.
+        app.launchEnvironment = ["PORTAL_GATEWAY_URL": "http://127.0.0.1:9", "PORTAL_API_KEY": ""]
+        app.launch()
+        dismissNotificationPromptIfNeeded()
+
+        let profile = app.buttons["portalProfileButton"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["portalFirstMessage"].firstMatch.exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        profile.tap()
+        XCTAssertTrue(app.staticTexts["Your assistant in Portal"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+
+        app.buttons["portalHistoryButton"].tap()
+        XCTAssertTrue(app.buttons["Current Chat"].waitForExistence(timeout: 5))
+        app.buttons["Current Chat"].tap()
+
+        app.buttons["portalAutopilotButton"].tap()
+        XCTAssertTrue(app.staticTexts["Autopilot"].waitForExistence(timeout: 5))
+        app.buttons["portalSurfaceBack"].tap()
+
+        app.buttons["portalMoreButton"].tap()
+        for name in ["Settings", "Sessions", "Crons", "Activity", "Skills", "Feed", "Learning", "Graphs", "Files", "Artifacts"] {
+            XCTAssertTrue(app.buttons[name].exists, "Missing clickout: \(name)")
+        }
+        XCTAssertFalse(app.buttons["Forum"].exists)
+        app.buttons["Activity"].tap()
+        XCTAssertTrue(app.staticTexts["Activity"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["portalSurfaceBack"].tap()
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testOnboardingRendersWithoutGatewaySecrets() throws {
         continueAfterFailure = false
 
@@ -27,6 +64,114 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         screenshot.name = "offline-onboarding"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    @MainActor
+    internal func testConnectedHomeComposerSendsAndResumes() throws {
+        continueAfterFailure = false
+        guard let endpoint = ProcessInfo.processInfo.environment["PORTAL_CHAT_FIXTURE_URL"],
+              URL(string: endpoint)?.host == "127.0.0.1" else {
+            throw XCTSkip("Run with the dedicated loopback chat fixture")
+        }
+        let application = XCUIApplication()
+        application.launchArguments = ["--uitest"]
+        application.launchEnvironment = ["PORTAL_GATEWAY_URL": endpoint, "PORTAL_API_KEY": ""]
+        application.launch()
+        dismissNotificationPromptIfNeeded()
+
+        let firstComposer = application.descendants(matching: .any)["portalFirstMessage"].firstMatch
+        XCTAssertTrue(firstComposer.waitForExistence(timeout: 15), application.debugDescription)
+        firstComposer.tap()
+        firstComposer.typeText("Portal first message fixture")
+        application.buttons["portalFirstMessageSend"].tap()
+        let thread = application.buttons["portalOpenThread"].firstMatch
+        XCTAssertTrue(thread.waitForExistence(timeout: 5))
+        XCTAssertFalse(application.staticTexts["Fixture received your message"].exists)
+        thread.tap()
+        XCTAssertTrue(application.staticTexts["Fixture received your message"].waitForExistence(timeout: 30))
+        let activity = application.buttons["portalThreadSessionActivity"]
+        XCTAssertTrue(activity.waitForExistence(timeout: 5))
+        XCTAssertFalse(application.staticTexts["Recorded session activity"].exists)
+        activity.tap()
+        XCTAssertTrue(application.staticTexts["Recorded session activity"].waitForExistence(timeout: 5))
+        XCTAssertTrue(application.descendants(matching: .any)["portalThreadReply"].firstMatch.exists)
+
+        let unlinkedRun = application.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Unlinked fixture run")).firstMatch
+        XCTAssertTrue(unlinkedRun.waitForExistence(timeout: 5))
+        unlinkedRun.tap()
+        XCTAssertTrue(application.staticTexts["Unlinked fixture result"].waitForExistence(timeout: 5))
+        application.buttons["Done"].tap()
+
+        let linkedRun = application.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Linked fixture run")).firstMatch
+        XCTAssertTrue(linkedRun.waitForExistence(timeout: 5))
+        linkedRun.tap()
+        let child = application.staticTexts["Transcript from the real child"]
+        XCTAssertTrue(child.waitForExistence(timeout: 10), "A linked run should open the child conversation")
+        XCTAssertFalse(application.staticTexts["Fixture received your message"].exists)
+        application.buttons["portalReturnToChat"].tap()
+        XCTAssertTrue(application.staticTexts["Fixture received your message"].waitForExistence(timeout: 10))
+        XCTAssertFalse(child.exists)
+        let reply = application.descendants(matching: .any)["portalThreadReply"].firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        reply.tap()
+        reply.typeText("Portal follow-up fixture")
+        application.buttons["portalThreadReplySend"].tap()
+        XCTAssertTrue(application.staticTexts["Fixture received your follow-up"].waitForExistence(timeout: 15))
+        application.terminate()
+
+        application.launch()
+        XCTAssertTrue(thread.waitForExistence(timeout: 15))
+        XCTAssertFalse(application.staticTexts["Fixture received your message"].exists)
+        thread.tap()
+        XCTAssertTrue(application.staticTexts["Fixture received your follow-up"].waitForExistence(timeout: 30))
+        XCTAssertTrue(activity.waitForExistence(timeout: 5))
+        XCTAssertEqual(application.staticTexts.matching(identifier: "Portal follow-up fixture").count, 1)
+        XCTAssertEqual(application.staticTexts.matching(identifier: "Portal first message fixture").count, 1)
+    }
+
+    @MainActor
+    internal func testRunningThreadSteersAndQueuesThroughItsComposer() throws {
+        continueAfterFailure = false
+        guard let endpoint = ProcessInfo.processInfo.environment["PORTAL_BUSY_THREAD_FIXTURE_URL"],
+              URL(string: endpoint)?.host == "127.0.0.1" else {
+            throw XCTSkip("Run with the dedicated loopback busy-thread fixture")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitest"]
+        app.launchEnvironment = ["PORTAL_GATEWAY_URL": endpoint, "PORTAL_API_KEY": ""]
+        app.launch()
+        dismissNotificationPromptIfNeeded()
+
+        let root = app.descendants(matching: .any)["portalFirstMessage"].firstMatch
+        XCTAssertTrue(root.waitForExistence(timeout: 15))
+        root.tap()
+        root.typeText("Plan a weekend trip")
+        app.buttons["portalFirstMessageSend"].tap()
+        let open = app.buttons["portalOpenThread"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+
+        let steer = app.buttons["portalThreadSteer"]
+        let queue = app.buttons["portalThreadReplySend"]
+        XCTAssertTrue(steer.waitForExistence(timeout: 15))
+        XCTAssertEqual(queue.label, "Queue")
+        XCTAssertFalse(steer.isEnabled)
+        let draft = app.descendants(matching: .any)["portalThreadReply"].firstMatch
+        draft.tap()
+        draft.typeText("Keep the trip car-free")
+        steer.tap()
+        XCTAssertTrue(app.staticTexts["Steering request accepted."].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["The trip is car-free."].exists)
+
+        draft.tap()
+        draft.typeText("Make a packing list next")
+        queue.tap()
+        XCTAssertTrue(app.staticTexts["Follow-up queued."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["The trip is car-free."].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Packing list ready."].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Make a packing list next").count, 1)
+        XCTAssertFalse(steer.exists)
+        XCTAssertEqual(queue.label, "Send")
     }
 
     @MainActor

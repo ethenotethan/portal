@@ -421,14 +421,11 @@ internal struct ToolbarIconThemeTests {
             contentsOf: root.appendingPathComponent("Sources/Portal/Views/ContentView.swift"),
             encoding: .utf8
         )
-        #expect(
-            contentView.contains("macTopChromeRow\n                // Paint the chrome row over the content"),
-            "macTopChromeRow must carry the zIndex that lets the hover chips overflow the bar"
-        )
-        #expect(
-            contentView.contains(".zIndex(1)"),
-            "the chrome row's raised paint order is what keeps the chips in front"
-        )
+        let shell = try #require(contentView.range(of: "private var chatLayout: some View"))
+        let rootSurface = try #require(contentView.range(of: "surfaceStack", range: shell.upperBound..<contentView.endIndex))
+        let chrome = contentView[shell.upperBound..<rootSurface.lowerBound]
+        #expect(chrome.contains("chatChrome"))
+        #expect(chrome.contains(".zIndex(1)"), "the chrome, not the underlying chat, must paint on top")
     }
 
     @Test("every slot has a short label for the hover chip")

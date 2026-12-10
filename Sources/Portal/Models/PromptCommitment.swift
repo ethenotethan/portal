@@ -4,13 +4,14 @@ import Foundation
 internal struct PromptCommitment: Codable, Identifiable, Equatable, Sendable {
     internal enum Status: String, Codable, CaseIterable, Sendable {
         case needsYou = "needs_you"
-        case working, waiting, closed, dropped
+        case working, waiting, stalled, closed, dropped
 
         internal var label: String {
             switch self {
             case .needsYou: "Needs you"
             case .working: "Working"
-            case .waiting: "Waiting / stalled"
+            case .waiting: "Waiting"
+            case .stalled: "Stalled"
             case .closed: "Closed"
             case .dropped: "Dropped"
             }

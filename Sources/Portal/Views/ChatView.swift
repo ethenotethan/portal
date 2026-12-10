@@ -930,6 +930,9 @@ struct ChatView: View {
                                     .equatable()
                                     .id(message.id)
                                 }
+                                if !message.attachedRuns.isEmpty {
+                                    AttachedRunCards(message: message, chat: chatViewModel)
+                                }
                             }
 
                             // A hands-free voice turn replaces the tool-trace
@@ -1282,6 +1285,142 @@ struct ChatView: View {
             withTransaction(transaction, action)
         } else {
             withAnimation(.easeOut(duration: 0.15), action)
+        }
+    }
+}
+
+private struct OpenAttachedChildSessionKey: EnvironmentKey {
+    static var defaultValue: ((String) -> Void)? { nil }
+}
+
+extension EnvironmentValues {
+    /// Provided by the conversation host, not by standalone transcript views.
+    internal var openAttachedChildSession: ((String) -> Void)? {
+        get { self[OpenAttachedChildSessionKey.self] }
+        set { self[OpenAttachedChildSessionKey.self] = newValue }
+    }
+}
+
+internal struct AttachedRunCards: View {
+    internal let message: ChatMessage
+    internal let chat: ChatViewModel
+    @Environment(\.openAttachedChildSession) private var openChildSession
+    @State private var selectedRun: AttachedRun?
+
+    internal var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(message.attachedRuns) { run in
+                let childID = run.childSessionID.flatMap {
+                    $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+                }
+                Button {
+                    if let childID, let openChildSession {
+                        openChildSession(childID)
+                    } else {
+                        selectedRun = run
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.turn.down.right")
+                        Text(verbatim: run.title).lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text(run.statusLabel(parentIsStreaming: message.isStreaming))
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption2)
+                    }
+                    .font(.caption)
+                    .padding(8)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(childID != nil && openChildSession != nil
+                                   ? "Opens the child conversation" : "Opens attached run details")
+            }
+        }
+        .sheet(item: $selectedRun) { run in
+            AttachedRunDetail(chat: chat, messageID: message.id, workerID: run.id)
+        }
+    }
+}
+
+private struct AttachedRunDetail: View {
+    @ObservedObject var chat: ChatViewModel
+    let messageID: UUID
+    let workerID: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var tail: String?
+
+    var body: some View {
+        let message = chat.messages.last { $0.id == messageID }
+        let run = message?.attachedRuns.first { $0.id == workerID }
+        let live = message?.isStreaming == true && run?.status == .running
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Attached run").font(.headline)
+                Spacer()
+                Button("Done") { dismiss() }
+            }
+            if let run {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(verbatim: run.title).font(.title3)
+                        Text(run.statusLabel(parentIsStreaming: message?.isStreaming == true))
+                            .foregroundStyle(.secondary)
+                        if let model = run.model, !model.isEmpty {
+                            LabeledContent("Model", value: model)
+                        }
+                        if let summary = run.summary, !summary.isEmpty {
+                            Text("Result").font(.headline)
+                            Text(verbatim: summary).textSelection(.enabled)
+                        }
+                        outputSection("Recent tools", rows: run.activity)
+                        outputSection("Recent tool output", rows: run.outputTail)
+                        if let tail {
+                            Text(live ? "Live transcript" : "Last live transcript snapshot").font(.headline)
+                            Text(verbatim: tail).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Text("This run is not available in the current conversation.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding()
+        #if os(macOS)
+        .frame(minWidth: 440, idealWidth: 540, minHeight: 380)
+        #endif
+        .onChange(of: chat.currentSessionID) { _, _ in dismiss() }
+        .task(id: live) {
+            guard live, let run else { return }
+            while !Task.isCancelled {
+                do {
+                    let snapshot = try await chat.attachedRunTail(messageID: messageID, run: run)
+                    if !Task.isCancelled, let snapshot { tail = snapshot }
+                    try await Task.sleep(for: .seconds(2))
+                } catch {
+                    // Older gateways and retired sessions may lack a tail. The
+                    // event-backed activity and result remain available.
+                    return
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func outputSection(_ title: LocalizedStringKey, rows: [AttachedRun.Output]) -> some View {
+        if !rows.isEmpty {
+            Text(title).font(.headline)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: row.isError ? "\(row.tool) · Error" : row.tool).font(.subheadline)
+                    if !row.preview.isEmpty {
+                        Text(verbatim: row.preview).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .textSelection(.enabled)
+            }
         }
     }
 }

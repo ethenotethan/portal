@@ -12,6 +12,11 @@ struct SessionListView: View {
 
     var onCreateSession: (() -> Void)?
     var onOpenPanel: (() -> Void)?
+    internal var onSelectSession: ((String) -> Void)?
+
+    private func selectSession(_ id: String) {
+        if let onSelectSession { onSelectSession(id) } else { sessionList.selectSession(id: id) }
+    }
 
     @State private var mySessionsCollapsed = false
     @State private var cronSessionsCollapsed = false
@@ -186,7 +191,7 @@ struct SessionListView: View {
         .sessionListRowStyle(isActive: session.id == sessionList.activeSessionID)
         .contentShape(Rectangle())
         .onTapGesture {
-            sessionList.selectSession(id: session.id)
+            selectSession(session.id)
         }
         .contextMenu {
             Button {
@@ -240,7 +245,7 @@ struct SessionListView: View {
         .sessionListRowStyle(isActive: session.id == sessionList.activeSessionID)
         .contentShape(Rectangle())
         .onTapGesture {
-            sessionList.selectSession(id: session.id)
+            selectSession(session.id)
         }
         .contextMenu {
             Button {
@@ -279,7 +284,7 @@ struct SessionListView: View {
         .sessionListRowStyle(isActive: session.id == sessionList.activeSessionID)
         .contentShape(Rectangle())
         .onTapGesture {
-            sessionList.selectSession(id: session.id)
+            selectSession(session.id)
         }
         .contextMenu {
             Button {

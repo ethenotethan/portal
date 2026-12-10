@@ -242,6 +242,9 @@ internal struct ConversationPanel: View {
                 }
             }
             .id(message.id)
+            if !message.attachedRuns.isEmpty {
+                AttachedRunCards(message: message, chat: chatViewModel)
+            }
         }
         // Bottom anchor for auto-scroll.
         Color.clear.frame(height: 1).id(Self.bottomAnchor)

@@ -11,14 +11,16 @@ import os
 struct MarkdownContentView: View, Equatable {
     let text: String
     let isStreaming: Bool
+    internal let richReply: Bool
 
-    init(text: String, isStreaming: Bool = false) {
+    internal init(text: String, isStreaming: Bool = false, richReply: Bool = false) {
         self.text = text
         self.isStreaming = isStreaming
+        self.richReply = richReply
     }
 
     nonisolated static func == (lhs: MarkdownContentView, rhs: MarkdownContentView) -> Bool {
-        lhs.text == rhs.text && lhs.isStreaming == rhs.isStreaming
+        lhs.text == rhs.text && lhs.isStreaming == rhs.isStreaming && lhs.richReply == rhs.richReply
     }
 
     var body: some View {
@@ -104,7 +106,9 @@ struct MarkdownContentView: View, Equatable {
                 case .table(let headers, let rows):
                     TableView(headers: headers, rows: rows)
                 case .paragraph(let content):
-                    if let githubLink = GitHubLinkCard.extractStandalone(from: content) {
+                    if richReply, !isStreaming, let reference = PrivateThreadRichReference(paragraph: content) {
+                        PrivateThreadRichCard(reference: reference)
+                    } else if !richReply, let githubLink = GitHubLinkCard.extractStandalone(from: content) {
                         GitHubLinkCard(link: githubLink)
                     } else {
                         MarkdownText(text: content)

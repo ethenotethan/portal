@@ -24,7 +24,7 @@
       "label": "Chat",
       "layer": "experience",
       "description": "Conversation presentation, composition, streaming output, attachments, and model selection.",
-      "patterns": ["Views/Chat*.swift", "Views/Message*.swift", "Views/Composer*.swift", "Views/Attachment*.swift", "Views/ModelPicker*.swift", "Views/Markdown*.swift", "Views/LongResponse*.swift", "Views/Tool*.swift"]
+      "patterns": ["Views/Chat*.swift", "Views/PrivateChatView.swift", "Views/PrivateChatThreadView.swift", "Views/PrivateThreadRichReply.swift", "Views/PortalChatProfile.swift", "Views/Message*.swift", "Views/Composer*.swift", "Views/Attachment*.swift", "Views/ModelPicker*.swift", "Views/Markdown*.swift", "Views/LongResponse*.swift", "Views/Tool*.swift"]
     },
     {
       "id": "operations-ui",

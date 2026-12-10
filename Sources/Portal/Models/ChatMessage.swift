@@ -1,5 +1,94 @@
 import Foundation
 
+/// A worker on a parent turn. The worker ID is not a resumable child session key.
+internal struct AttachedRun: Identifiable, Codable, Equatable {
+    internal enum Status: String, Codable {
+        case unknown, queued, running, completed, failed, error, timeout, interrupted, finished
+
+        internal var isLive: Bool { self == .queued || self == .running }
+        internal var label: String {
+            switch self {
+            case .unknown: "Status unavailable"
+            case .timeout: "Timed out"
+            default: rawValue.capitalized
+            }
+        }
+    }
+
+    internal struct Output: Codable, Equatable {
+        internal let tool: String
+        internal let preview: String
+        internal let isError: Bool
+    }
+
+    internal let id: String
+    internal var ownerSessionID: String?
+    internal var goal = ""
+    internal var childSessionID: String?
+    internal var model: String?
+    internal var status: Status = .queued
+    internal var summary: String?
+    internal var activity: [Output] = []
+    internal var outputTail: [Output] = []
+
+    internal var title: String { goal.isEmpty ? "Delegated run" : goal }
+
+    internal func statusLabel(parentIsStreaming: Bool) -> String {
+        status.isLive && !parentIsStreaming ? "Last seen \(status.rawValue)" : status.label
+    }
+
+    /// Only lifecycle and tool observations; reasoning stays on its existing path.
+    internal static func apply(_ event: GatewayEvent, to runs: inout [Self]) -> Bool {
+        switch event {
+        case .subagentSpawnRequested(let payload), .subagentStart(let payload):
+            guard let id = payload.subagentID, !id.isEmpty else { return false }
+            return update(id, in: &runs) { run in
+                if case .subagentStart = event { run.status = .running }
+                if !payload.goal.isEmpty { run.goal = String(payload.goal.prefix(2_000)) }
+                run.childSessionID = payload.childSessionID ?? run.childSessionID
+                run.model = payload.model ?? run.model
+            }
+        case .subagentComplete(let payload):
+            // Completion alone carries no parent turn ID. It must not turn a
+            // late event for an unseen worker into an attachment on a new turn.
+            guard let id = payload.subagentID, runs.contains(where: { $0.id == id }) else { return false }
+            return update(id, in: &runs) { run in
+                let status = payload.status.flatMap(Status.init(rawValue:)) ?? .finished
+                run.status = status.isLive ? .finished : status
+                if run.goal.isEmpty { run.goal = String(payload.goal.prefix(2_000)) }
+                run.childSessionID = payload.childSessionID ?? run.childSessionID
+                run.summary = payload.summary.map { String($0.prefix(12_000)) }
+                run.outputTail = payload.outputTail
+            }
+        case .subagentTool(let payload):
+            guard let id = payload.subagentID, let index = runs.firstIndex(where: { $0.id == id }),
+                  runs[index].status.isLive, let tool = payload.toolName, !tool.isEmpty else { return false }
+            let preview = String((payload.toolPreview ?? payload.text ?? "").prefix(1_000))
+            runs[index].activity.append(Output(tool: tool, preview: preview, isError: false))
+            if runs[index].activity.count > 12 { runs[index].activity.removeFirst() }
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func update(_ id: String, in runs: inout [Self], apply: (inout Self) -> Void) -> Bool {
+        let index = runs.firstIndex { $0.id == id }
+        var run = index.map { runs[$0] } ?? Self(id: id)
+        guard run.status.isLive else { return false }
+        let before = run
+        apply(&run)
+        if let index {
+            guard run != before else { return false }
+            runs[index] = run
+        } else {
+            guard runs.count < 64 else { return false }
+            runs.append(run)
+        }
+        return true
+    }
+}
+
 /// A single message in the chat conversation.
 struct ChatMessage: Identifiable, Codable {
     let id: UUID
@@ -38,6 +127,7 @@ struct ChatMessage: Identifiable, Codable {
     /// before this was captured and for gateway-resumed history, which carries
     /// no skill data — those render as "not recorded" rather than as "none".
     internal var skills: [TurnSkillRecord] = []
+    internal var attachedRuns: [AttachedRun] = []
     var reasoning: String?
     var thinkingTrace: ThinkingTrace?
     var usage: UsageInfo?
@@ -68,7 +158,7 @@ struct ChatMessage: Identifiable, Codable {
 
     enum CodingKeys: String, CodingKey {
         case id, role, content, isStreaming, toolCalls, reasoning, thinkingTrace
-        case usage, status, attachments, userAttachments, graphSnapshot, skills
+        case usage, status, attachments, userAttachments, graphSnapshot, skills, attachedRuns
     }
 
     internal init(from decoder: Decoder) throws {
@@ -80,6 +170,7 @@ struct ChatMessage: Identifiable, Codable {
         toolCalls = try container.decodeIfPresent([ToolCallRecord].self, forKey: .toolCalls) ?? []
         graphSnapshot = try container.decodeIfPresent(TurnGraphSnapshot.self, forKey: .graphSnapshot)
         skills = try container.decodeIfPresent([TurnSkillRecord].self, forKey: .skills) ?? []
+        attachedRuns = try container.decodeIfPresent([AttachedRun].self, forKey: .attachedRuns) ?? []
         reasoning = try container.decodeIfPresent(String.self, forKey: .reasoning)
         thinkingTrace = try container.decodeIfPresent(ThinkingTrace.self, forKey: .thinkingTrace)
         usage = try container.decodeIfPresent(UsageInfo.self, forKey: .usage)

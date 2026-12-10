@@ -6,8 +6,7 @@ import os
 
 private let log = PortalLogger(category: "ContentView")
 
-/// Root content view — TabView on iOS with first-class app surfaces,
-/// custom split layout on macOS with app-owned chrome.
+/// The private conversation stays mounted behind optional app surfaces.
 internal struct ContentView: View {
     @EnvironmentObject var settings: SettingsViewModel
     @EnvironmentObject var sessionList: SessionListViewModel
@@ -35,15 +34,14 @@ internal struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var showSettingsOverlay = false
-    @State private var showAddGateway = false
-    @State private var isMacSidebarVisible = true
     /// Hiding the sidebar takes the chat wide but leaves the 40pt chrome row —
     /// identity chip, model picker, ten surface icons — parked over it. Reported
     /// as chrome that "never seems to go away" (#261), so it collapses too, and
     /// the choice persists like the other chrome preferences.
     @AppStorage("macTopChromeCollapsed") private var isMacTopChromeCollapsed = false
-    private let macSidebarWidth: CGFloat = 352
-    @State private var showCronSheet = false
+    @State private var activityFirst = false
+    @State private var commitmentFilter: PromptCommitment.Status?
+    @State private var openedCommitment: PromptCommitment?
     @State private var showGatewayDebugSheet = false
     @State private var showActivitySheet = false
     @State private var showLiveSessions = false
@@ -56,35 +54,35 @@ internal struct ContentView: View {
     /// generates one, cleared once Learning has consumed it.
     @State private var pendingCurriculumID: String?
     @State private var showArtifactsPane = false
-    @State private var showForum = false
-    /// A sign-in link the reader opened, held until they confirm the gateway it names.
-    @State private var pendingForumJoin: ForumJoinRequest?
-    @State private var showForumSignIn = false
-    @State private var memberSurface = MemberSurface.forum
     @StateObject private var forumStore = ForumStore()
     @State private var showFiles = false
-    @State private var selectedTab = 0
+    @State private var showProfile = false
+    @State private var showHistory = false
+    @State private var inspectingSession = false
+    @State private var homeScopeInUse: ChatHomeScope?
+    @State private var homeDraft = ""
+    @State private var threads = PrivateChatThreads()
+    @State private var selectedThread: UUID?
+    @State private var inspectionReturnThread: UUID?
+    @State private var threadDrafts: [UUID: String] = [:]
+    @State private var pendingRoots: Set<UUID> = []
+    @State private var threadErrors: [UUID: String] = [:]
+    @State private var busyReplyRequests: [UUID: UUID] = [:]
+    @State private var busyReplyNotices: [UUID: String] = [:]
+    @State private var threadReady = false
+    @State private var threadLoading = false
+    @State private var threadRequest = UUID()
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private let threadStore = PrivateChatThreadStore()
     @State private var isCreatingSession = false
     @State private var sessionCreationError: String?
     @State private var lastProcessedSelectionID: String?
     @AppStorage("chatSkin") private var activeSkin: ChatSkin = .tui
     @State private var wiredClient: GatewayClient?
-    /// Suppresses selection-driven navigation/resume while New Session is already
-    /// explicitly creating and pushing a chat. Without this, register/select can
-    /// race the compact iOS NavigationStack and append the same destination twice.
-    @State private var pendingCreatedSessionID: String?
-    /// `ChatViewModel.createSession()` publishes `createGeneration` before
-    /// `createAndSwitchToNewSession()` resumes. The explicit New Session flow does
-    /// its own push afterward, so the observer must skip that intermediate push.
-    @State private var shouldSuppressNextCreateGenerationPush = false
     @State private var chatRunStateCancellable: AnyCancellable?
     /// Debounce for reconnect-on-edit: the URL field writes `gatewayURL` on
     /// every keystroke, and each write must reschedule rather than dial.
     @State private var settingsReconnectTask: Task<Void, Never>?
-    #if os(iOS)
-    @State private var iOSNavigationPath: [String] = []
-    #endif
-
     internal init() {
         let graphStore = CronGraphStore()
         _cronGraphStore = StateObject(wrappedValue: graphStore)
@@ -94,15 +92,9 @@ internal struct ContentView: View {
     var body: some View {
         Group {
             if settings.isConfigured, forumStore.isForumOnly {
-                // Connected as a member: the gateway answers this connection for
-                // the forum and what its owner has shared, so that is the app.
-                memberSurfaces
+                restrictedMemberSurface
             } else if settings.isConfigured {
-                #if os(iOS)
-                iosLayout
-                #else
-                macLayout
-                #endif
+                chatLayout
             } else {
                 OnboardingView()
                     .environmentObject(gatewayClientWrapper)
@@ -134,41 +126,17 @@ internal struct ContentView: View {
         // the URL back out and spawns a SECOND app instance instead of reusing
         // this one — the notification-tab "separate application instance" bug.
         // Everything that isn't our scheme falls through to `.systemAction`
-        // (browser, mail, etc.). The OS-delivered URL path stays on
-        // `.onOpenURL` in each layout; this only governs in-app taps.
-        // A sign-in link has to work before Portal is set up and while it shows
-        // only the forum, where neither layout (and so neither layout's
-        // `.onOpenURL`) is on screen. Other links stay with the layouts.
-        .onOpenURL { url in
-            if case .forumJoin(let gateway, let token, let name) = PortalDeepLink(url: url) {
-                pendingForumJoin = ForumJoinRequest(gateway: gateway, token: token, name: name)
-            }
-        }
-        .sheet(isPresented: $showForumSignIn) {
-            ForumSignInSheet(onSignedIn: adoptForumSession, gateway: settings.isConfigured ? settings.gatewayURL : "")
-        }
-        .environment(\.openForumSignIn) { showForumSignIn = true }
+        // (browser, mail, etc.). Forum invitations are no longer actionable here.
         .environment(
             \.canShareArtifacts,
             forumStore.me?.isManager == true && capabilitiesStore.capabilities.supportsArtifactSharing)
-        .alert(
-            "Sign in to this forum?",
-            isPresented: Binding(get: { pendingForumJoin != nil }, set: { if !$0 { pendingForumJoin = nil } }),
-            presenting: pendingForumJoin
-        ) { request in
-            Button("Sign in") { joinForum(request) }
-            Button("Cancel", role: .cancel) {}
-        } message: { request in
-            Text("Portal will connect to \(request.host)"
-                 + (request.name.isEmpty ? "" : " as \(request.name)")
-                 + ". Only continue if someone you trust sent you this link: that gateway will see what you write there.")
-        }
         .environment(\.openURL, OpenURLAction { url in
             guard PortalDeepLink(url: url) != nil else { return .systemAction }
             handleDeepLink(url)
             return .handled
         })
         .task {
+            if homeScopeInUse != chatHomeScope { resetChatHome() }
             // What the on-device model gets briefed on before a local discussion.
             // Wired here because this is where both view models are owned; read
             // lazily, so the briefing reflects the list at the moment a discussion
@@ -185,15 +153,6 @@ internal struct ContentView: View {
                 if gatewayClientWrapper.isConnected {
                     await sessionList.refreshSessions()
                     await capabilitiesStore.refresh(using: gatewayClientWrapper.client)
-                    // Auto-select the most recent session so the chat pane is
-                    // populated on launch without requiring "New Session".
-                    if sessionList.activeSessionID == nil,
-                       let recent = sessionList.sessions.max(by: {
-                           ($0.lastActive ?? $0.startedAt ?? .distantPast) <
-                           ($1.lastActive ?? $1.startedAt ?? .distantPast)
-                       }) {
-                        sessionList.selectSession(id: recent.id)
-                    }
                 }
             }
         }
@@ -225,6 +184,7 @@ internal struct ContentView: View {
                 Task {
                     await gatewayClientWrapper.connectWithRetry(using: settings)
                     wireUpClient()
+                    await sessionList.refreshSessions()
                 }
             }
         }
@@ -241,7 +201,7 @@ internal struct ContentView: View {
             // previous gateway, reconnect the shared client to the new one, and
             // repopulate. Guard against the initial nil→value resolution at
             // launch (no actual switch).
-            guard oldID != nil, newID != nil, settings.isConfigured else { return }
+            guard oldID != newID, settings.isConfigured else { return }
             handleGatewaySwitch()
         }
         .onChange(of: settings.gatewayURL) { _, _ in
@@ -254,7 +214,11 @@ internal struct ContentView: View {
             // change until they restarted the app or switched to a different
             // gateway and back. ("Make Active" on the already-active entry
             // early-returns, so it couldn't kick the transport either.)
-            scheduleSettingsReconnect()
+            if homeScopeInUse != nil && homeScopeInUse != chatHomeScope {
+                handleGatewaySwitch()
+            } else {
+                scheduleSettingsReconnect()
+            }
         }
         .onChange(of: settings.apiKey) { _, _ in
             // Same in-place-edit hole as the URL above: a corrected key never
@@ -318,7 +282,9 @@ internal struct ContentView: View {
     /// Reset state and reconnect after the active gateway changes.
     @MainActor
     private func handleGatewaySwitch() {
+        guard homeScopeInUse != chatHomeScope else { return }
         log.info("handleGatewaySwitch: switching to \(settings.gatewayURL)")
+        resetChatHome()
         // Drop all conversation/session state belonging to the old gateway.
         chatViewModel.saveHistory()
         chatViewModel.resetForGatewaySwitch()
@@ -339,234 +305,18 @@ internal struct ContentView: View {
         }
     }
 
-    // MARK: - iOS Layout (TabView)
+    // MARK: - Chat-first shell
 
-    #if os(iOS)
-    private var iosLayout: some View {
-        TabView(selection: $selectedTab) {
-            iOSSessionStack
-                .tabItem {
-                    Label("Sessions", systemImage: "bubble.left.and.bubble.right")
-                }
-                .tag(0)
-
-            NavigationStack {
-                CronListView()
-                    .environmentObject(gatewayClientWrapper)
-            }
-            .tabItem {
-                Label("Cron", systemImage: "clock.badge.checkmark")
-            }
-            .tag(1)
-
-            GraphsView(wikiViewModel: wikiViewModel, cronGraphStore: cronGraphStore, intentDock: intentDock)
-                .environmentObject(gatewayClientWrapper)
-                .tabItem {
-                    Label("Graphs", systemImage: "network")
-                }
-                .tag(2)
-
-            SkillsView()
-                .environmentObject(gatewayClientWrapper)
-                .tabItem {
-                    Label("Skills", systemImage: "sparkles")
-                }
-                .tag(3)
-
-            ArtifactsPane {
-                selectedTab = 0
-            }
-            .environmentObject(gatewayClientWrapper)
-            .environment(\.openCron) { _ in
-                selectedTab = 1
-            }
-            .tabItem {
-                Label("Artifacts", systemImage: "internaldrive")
-            }
-            .tag(4)
-
-            if capabilitiesStore.capabilities.supportsForum {
-                forumView
-                    .tabItem {
-                        Label("Forum", systemImage: "number")
-                    }
-                    .badge(forumStore.hasUnread ? Text("•") : nil)
-                    .tag(40)
-            }
-
-            NavigationStack {
-                FeedView()
-                    .environmentObject(gatewayClientWrapper)
-            }
-            .tabItem {
-                Label("Feed", systemImage: "newspaper")
-            }
-            .tag(5)
-
-            LearningDashboardView(
-                onClose: { },
-                openCurriculumID: pendingCurriculumID
-            )
-            .tabItem {
-                Label("Learning", systemImage: "books.vertical.fill")
-            }
-            .tag(6)
-
-            FilesBrowserView()
-                .environmentObject(gatewayClientWrapper)
-                .tabItem {
-                    Label("Files", systemImage: "folder")
-                }
-                .tag(7)
-        }
-    }
-
-    /// Root content for the Sessions tab: the session list. Extracted so the
-    /// NavigationStack modifier chain type-checks in reasonable time.
-    @ViewBuilder
-    private var iOSRootContent: some View {
-        SessionListView(
-            currentSessionID: chatViewModel.currentSessionID,
-            onCreateSession: {
-                Task { await createAndSwitchToNewSession() }
-            },
-            onOpenPanel: {
-                showCronSheet = true
-            }
-        )
-        .equatable()
-        .environmentObject(sessionList)
-    }
-
-    private var iOSSessionStack: some View {
-        NavigationStack(path: $iOSNavigationPath) {
-            iOSRootContent
-            .navigationTitle("Sessions")
-            .navigationBarTitleDisplayMode(.inline)
-            .safeAreaInset(edge: .top) {
-                HStack {
-                    EditButton()
-                    Spacer()
-                    newSessionControl
-                        .accessibilityIdentifier("newSessionButton")
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .background(.bar)
-            }
-            .navigationDestination(for: String.self) { _ in
-                ChatView()
-                    .environmentObject(chatViewModel)
-                    .environmentObject(gatewayClientWrapper)
-                    .id(chatViewModel.currentSessionID)
-            }
-            .safeAreaInset(edge: .bottom) {
-                sessionCreationStatusBar
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showGatewayDebugSheet = true
-                    } label: {
-                        Image(systemName: "wave.3.right.circle")
-                    }
-                    .accessibilityLabel("Harness Debug")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showLiveSessions = true
-                    } label: {
-                        Image(systemName: "square.grid.2x2")
-                    }
-                    .accessibilityLabel("Sessions")
-                }
-            }
-            .onOpenURL { url in
-                handleDeepLink(url)
-            }
-        }
-        .onChange(of: sessionList.activeSessionID) { oldID, newID in
-            handleSelectionChangeAfterViewUpdate(from: oldID, to: newID)
-        }
-        .onChange(of: chatViewModel.sessionTitle) { oldTitle, newTitle in
-            handleTitleChangeAfterViewUpdate(oldTitle: oldTitle, newTitle: newTitle)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .hermesSwitchToSession)) { notification in
-            switchToSession(from: notification)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .hermesOpenDeepLink)) { notification in
-            if let urlString = notification.userInfo?["url"] as? String,
-               let url = URL(string: urlString) {
-                handleDeepLink(url)
-            }
-        }
-        .onChange(of: chatViewModel.curriculumReady) { _, course in
-            handleCurriculumReady(course)
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            handleScenePhaseChange(newPhase)
-        }
-        .onChange(of: chatViewModel.currentSessionID) { _, newID in
-            NotificationService.shared.activeSessionID = newID
-        }
-        .onChange(of: chatViewModel.createGeneration) { _, _ in
-            guard let sid = chatViewModel.currentSessionID else { return }
-            sessionList.registerOwnedSession(shortHexID: sid)
-            if shouldSuppressNextCreateGenerationPush {
-                shouldSuppressNextCreateGenerationPush = false
-            } else {
-                pushOwnedSessionOnIOS(sid)
-            }
-        }
-        .onChange(of: iOSNavigationPath) { _, newPath in
-            if newPath.isEmpty {
-                sessionList.activeSessionID = nil
-            }
-        }
-        .sheet(isPresented: $showGatewayDebugSheet) {
-            GatewayDebugPanelView(client: gatewayClientWrapper.client, sessions: sessionList, chat: chatViewModel)
-                .presentationDetents([.large])
-        }
-        .sheet(isPresented: $showCronSheet) {
-            NavigationStack {
-                CronListView()
-                    .environmentObject(gatewayClientWrapper)
-                    .presentationDetents([.large])
-            }
-        }
-        .onChange(of: showCronSheet) { _, presented in
-            if presented { cronRunStore.markAllCronRunsRead() }
-        }
-        .sheet(isPresented: $showActivitySheet) {
-            CommitmentAttentionView(viewModel: activityInbox, onOpenSession: openCommitmentSource)
-            .presentationDetents([.large])
-        }
-        .sheet(isPresented: $showLiveSessions) {
-            SessionsDashboard(onOpenSession: { sessionID in
-                showLiveSessions = false
-                selectedTab = 0
-                sessionList.selectSession(id: sessionID)
-            })
-            .environmentObject(sessionList)
-            .environmentObject(gatewayClientWrapper)
-            .presentationDetents([.large])
-        }
-    }
-
-    #endif
-
-    // MARK: - macOS Layout (custom split view + app-owned chrome)
-
-    private var macLayout: some View {
+    private var chatLayout: some View {
         VStack(spacing: 0) {
-            macTopChromeRow
+            chatChrome
                 // Paint the chrome row over the content below it. Siblings
                 // paint in declaration order, so anything the row overflows —
                 // the toolbar icons' hover name chips hang below the 40pt bar
                 // — was drawn BEHIND the split content and showed only its top
                 // half. zIndex changes paint order only; layout is untouched.
                 .zIndex(1)
-            macSplitContent
+            surfaceStack
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
@@ -589,21 +339,6 @@ internal struct ContentView: View {
             GatewayDebugPanelView(client: gatewayClientWrapper.client, sessions: sessionList, chat: chatViewModel)
                 .frame(minWidth: 560, minHeight: 620)
         }
-        .sheet(isPresented: $showAddGateway) {
-            // AddGatewaySheet is macOS-only (the toolbar switcher that
-            // presents it is too); give iOS an inert branch so the shared
-            // modifier chain compiles on both platforms.
-            #if os(macOS)
-            AddGatewaySheet { name, url, key in
-                settings.addGateway(name: name, url: url, apiKey: key)
-                showAddGateway = false
-            } onCancel: {
-                showAddGateway = false
-            }
-            #else
-            EmptyView()
-            #endif
-        }
         .onChange(of: sessionList.activeSessionID) { oldID, newID in
             handleSelectionChangeAfterViewUpdate(from: oldID, to: newID)
         }
@@ -628,21 +363,30 @@ internal struct ContentView: View {
         .onChange(of: chatViewModel.currentSessionID) { _, newID in
             NotificationService.shared.activeSessionID = newID
         }
-        .onChange(of: chatViewModel.createGeneration) { _, _ in
-            guard let sid = chatViewModel.currentSessionID else { return }
-            sessionList.registerOwnedSession(shortHexID: sid)
-            if shouldSuppressNextCreateGenerationPush {
-                shouldSuppressNextCreateGenerationPush = false
-            } else {
-                pushOwnedSessionOnIOS(sid)
-            }
+        .onChange(of: sessionList.sessions) { _, _ in resolveThreadSessions() }
+        .onReceive(chatViewModel.$privateThreadReplies) { replies in
+            guard homeScopeInUse == chatHomeScope else { return }
+            for (key, count) in replies { threads.recordReplyCount(count, forSession: key) }
+            persistThreads()
         }
+        .sheet(isPresented: $showHistory) { historySheet }
+        .sheet(isPresented: $showProfile) { profileSheet }
+        #if os(iOS)
+        .sheet(isPresented: $showLiveSessions) {
+            SessionsDashboard(onOpenSession: { sessionID in
+                showLiveSessions = false
+                inspectSession(sessionID)
+            })
+            .environmentObject(sessionList)
+            .environmentObject(gatewayClientWrapper)
+        }
+        #endif
     }
 
     private var isOverlayActive: Bool {
         showCronDashboard || showLiveSessions || showActivitySheet
             || showFeedSheet || showSkills || showGraphs || showLearning
-            || showArtifactsPane || showFiles || showForum || showSettingsOverlay
+            || showArtifactsPane || showFiles || showSettingsOverlay
     }
 
     private var overlayTitle: String {
@@ -650,69 +394,121 @@ internal struct ContentView: View {
         if showGraphs { return "Graphs" }
         if showArtifactsPane { return "Artifacts" }
         if showFiles { return "Files" }
-        if showForum { return "Forum" }
         if showFeedSheet { return "Feed" }
         if showSkills { return "Skills" }
         if showLiveSessions { return "Sessions" }
         if showCronDashboard { return "Cron Activity" }
-        if showActivitySheet { return "Activity" }
+        if showActivitySheet { return activityFirst ? "Activity" : "Autopilot" }
         if showLearning { return "Learning" }
         return ""
     }
 
-    private var macTopChromeRow: some View {
-        let mode = MacTopChrome.mode(
-            isSurfaceOpen: isOverlayActive,
-            isCollapsed: isMacTopChromeCollapsed
-        )
-        return HStack(spacing: 0) {
-            switch mode {
-            case .surface:
-                overlayHeaderBar
-            case .collapsed:
+    @ViewBuilder
+    private var chatChrome: some View {
+        if isOverlayActive {
+            overlayHeaderBar
+        } else {
+            #if os(macOS)
+            if isMacTopChromeCollapsed {
                 collapsedChromeBar
-            case .chat:
-                HStack(spacing: 0) {
-                    // Sidebar toggle flush left
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            isMacSidebarVisible.toggle()
-                        }
-                    } label: {
-                        Image(systemName: isMacSidebarVisible ? "sidebar.left" : "sidebar.right")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                    .padding(.leading, 12)
-                    .help(isMacSidebarVisible ? "Hide the sidebar" : "Show the sidebar")
-                    .accessibilityLabel("Toggle Sidebar")
-                    .accessibilityIdentifier("sidebarToggleButton")
-
-                    // Agent name + model right next to the toggle
-                    chatToolbarPills
-                        .padding(.leading, 8)
-
-                    Spacer(minLength: 0)
-
-                    #if os(macOS)
-                    macOverlayIcons
-                        .padding(.trailing, 8)
-                    chromeCollapseToggle
-                        .padding(.trailing, 10)
-                    #endif
-                }
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: MacTopChrome.expandedHeight,
-                    maxHeight: MacTopChrome.expandedHeight,
-                    alignment: .leading
-                )
-                .background(Theme.background)
+            } else {
+                homeHeader
             }
+            #else
+            homeHeader
+            #endif
         }
-        .frame(height: MacTopChrome.height(for: mode))
+    }
+
+    private var homeHeader: some View {
+        HStack(spacing: 10) {
+            Button {
+                showProfile = true
+            } label: {
+                HStack(spacing: 7) {
+                    displayPersona.bubbleAvatar(size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(displayPersona.name).font(.headline).lineLimit(1)
+                        Text(inspectingSession ? "Session" : "Private chat")
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(displayPersona.name) Profile")
+            .accessibilityIdentifier("portalProfileButton")
+            Spacer(minLength: 0)
+            if inspectingSession {
+                Button("Back to Chat", systemImage: "chevron.left") { returnToChatHome() }
+                    .labelStyle(.iconOnly)
+                    .help("Back to Chat")
+                    .accessibilityIdentifier("portalReturnToChat")
+            }
+            Button("History", systemImage: "clock.arrow.circlepath") { showHistory = true }
+                .accessibilityIdentifier("portalHistoryButton")
+                #if os(macOS)
+                .keyboardShortcut("l", modifiers: .command)
+                #endif
+            Button("Autopilot", systemImage: "flag.checkered") {
+                commitmentFilter = nil
+                activityFirst = false
+                showActivitySheet = true
+            }
+            .accessibilityIdentifier("portalAutopilotButton")
+            secondarySurfacesMenu
+            #if os(macOS)
+            chromeCollapseToggle
+            #endif
+        }
+        .disabled(isCreatingSession)
+        .buttonStyle(.borderless)
+        #if os(iOS)
+        .labelStyle(.iconOnly)
+        #endif
+        .padding(.horizontal, 14)
+        .frame(minHeight: 52)
         .background(Theme.background)
+    }
+
+    private var profileSheet: some View {
+        PortalChatProfile(
+            persona: displayPersona,
+            status: gatewayClientWrapper.statusLabel,
+            onSettings: { openSurface { showSettingsOverlay = true } },
+            onReconnect: gatewayClientWrapper.isConnected ? nil : { scheduleSettingsReconnect() }
+        )
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #endif
+    }
+
+    private var historySheet: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("History").font(.headline)
+                Spacer()
+                Button("New Session") { Task { await createAndSwitchToNewSession() } }
+                    .accessibilityIdentifier("newSessionButton")
+                Button("Current Chat") {
+                    showHistory = false
+                    returnToChatHome()
+                }
+                Button("Done") { showHistory = false }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding()
+            SessionListView(
+                currentSessionID: chatViewModel.currentSessionID,
+                onCreateSession: { Task { await createAndSwitchToNewSession() } },
+                onOpenPanel: { openSurface { showCronDashboard = true } },
+                onSelectSession: inspectSession
+            )
+            .environmentObject(sessionList)
+            sessionCreationStatusBar
+        }
+        #if os(macOS)
+        .frame(minWidth: 430, minHeight: 530)
+        #endif
     }
 
     /// All that's left of the chrome once it's collapsed: a strip holding the
@@ -769,10 +565,11 @@ internal struct ContentView: View {
         showGraphs = false
         showArtifactsPane = false
         showFiles = false
-        showForum = false
         showFeedSheet = false
         showLearning = false
         showSettingsOverlay = false
+        showHistory = false
+        showProfile = false
     }
 
     private var overlayHeaderBar: some View {
@@ -792,6 +589,7 @@ internal struct ContentView: View {
             }
             .buttonStyle(.borderless)
             .keyboardShortcut(.escape, modifiers: [])
+            .accessibilityIdentifier("portalSurfaceBack")
 
             Text(overlayTitle)
                 .font(.system(size: 14, weight: .semibold))
@@ -799,9 +597,7 @@ internal struct ContentView: View {
 
             Spacer(minLength: 0)
 
-            #if os(macOS)
-            macOverlayIcons
-            #endif
+            secondarySurfacesMenu
         }
         .padding(.leading, 12)
         .padding(.trailing, 14)
@@ -810,356 +606,83 @@ internal struct ContentView: View {
     }
 
 
-    /// Identity the chat chrome presents: the adopted harness persona.
+    /// Keep the configured persona; never use a bare gateway hostname as a sender name.
     private var displayPersona: Persona {
-        personaManager.activePersona
-    }
-
-    private var chatToolbarPills: some View {
-        HStack(spacing: 8) {
-            identityChip
-
-            ModelPickerMenu()
-                .environmentObject(chatViewModel)
-
-            // Stopping a run lives on the composer's send/stop toggle
-            // (bottom-right), right where the user is typing — no duplicate
-            // Stop control up here in the toolbar.
+        var persona = personaManager.activePersona
+        if persona == .defaultPersona || persona.name == URL(string: settings.gatewayURL)?.host {
+            persona.name = "Hermes"
         }
-        .frame(height: 40)
+        return persona
     }
 
-    /// The single identity chip: harness persona avatar + name + a status dot.
-    /// On macOS it doubles as the harness switcher — clicking opens the list of
-    /// saved harnesses. This is the one place the active harness is shown;
-    /// there used to be a second, redundant control on the right (box icon +
-    /// name) that has been folded into this chip.
-    @ViewBuilder
-    private var identityChip: some View {
-        #if os(macOS)
+    private func openActivity() {
+        openSurface {
+            activityFirst = true
+            showActivitySheet = true
+        }
+    }
+
+    private func openSurface(_ open: () -> Void) {
+        closeAllOverlays()
+        open()
+    }
+
+    private var secondarySurfacesMenu: some View {
         Menu {
-            harnessSwitcherMenu
-        } label: {
-            chipLabel(dot: gatewayHealthColor)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(gatewayHealthHelp)
-        .accessibilityIdentifier("gatewaySwitcher")
-        #else
-        chipLabel(dot: chatViewModel.isStreaming ? Color.orange : Color.green)
-        #endif
-    }
-
-    private func chipLabel(dot: Color) -> some View {
-        HStack(spacing: 6) {
-            displayPersona.bubbleAvatar(size: 22)
-            Text(displayPersona.name)
-                .font(.caption)
-                .fontWeight(.medium)
-                .lineLimit(1)
-            Circle()
-                .fill(dot)
-                .frame(width: 6, height: 6)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(.quaternary, in: Capsule())
-    }
-
-    #if os(macOS)
-    /// Switcher selection = "take me there": activate the harness, which
-    /// reconnects the transport and reloads every surface onto it.
-    private func switchToGateway(_ gateway: SavedGateway) {
-        settings.selectGateway(gateway)
-    }
-
-    /// Menu contents for switching harnesses — the list of saved harnesses plus
-    /// reconnect/add/manage actions. Rendered as the identity chip's menu (the
-    /// chip is the single control that both shows the active harness and lets
-    /// the operator click to switch between harnesses).
-    @ViewBuilder
-    private var harnessSwitcherMenu: some View {
-        ForEach(settings.savedGateways) { gateway in
-            Button {
-                switchToGateway(gateway)
-            } label: {
-                if settings.isActive(gateway) {
-                    Label(gateway.displayName, systemImage: "checkmark")
-                } else {
-                    Label(gateway.displayName, systemImage: "server.rack")
-                }
-            }
-        }
-        if !settings.savedGateways.isEmpty {
-            Divider()
-        }
-        if !gatewayClientWrapper.isConnected && !gatewayClientWrapper.isConnecting {
-            Button("Reconnect") {
-                Task {
-                    await gatewayClientWrapper.connectWithRetry(using: settings)
-                    wireUpClient()
-                }
-            }
-        }
-        Button("Add Harness…") { showAddGateway = true }
-        Button("Manage Harnesses…") {
-            closeAllOverlays()
-            showSettingsOverlay = true
-        }
-    }
-
-    /// Health color: green = connected (amber if RTT is degraded),
-    /// amber = connecting, red = disconnected.
-    private var gatewayHealthColor: Color {
-        if gatewayClientWrapper.isConnected {
-            // Degraded when the keepalive RTT crosses 750ms.
-            if let rtt = gatewayClientWrapper.lastPingRTT, rtt > 0.75 {
-                return .yellow
-            }
-            return .green
-        }
-        return gatewayClientWrapper.isConnecting ? .yellow : .red
-    }
-
-    private var gatewayHealthHelp: String {
-        if gatewayClientWrapper.isConnected {
-            if let rtt = gatewayClientWrapper.lastPingRTT {
-                return String(format: "Connected — %.0fms round-trip. Click to switch harness.", rtt * 1000)
-            }
-            return "Connected. Click to switch harness."
-        }
-        // statusLabel, not a bare "Connecting…": an exhausted retry loop and a
-        // first dial both set isConnecting, and collapsing them here is what
-        // made an endless reconnect look like a connect that never finished.
-        if gatewayClientWrapper.isConnecting {
-            return gatewayClientWrapper.statusLabel
-        }
-        if let message = gatewayClientWrapper.connectionErrorMessage {
-            return "\(message) Open the menu to retry or switch harness."
-        }
-        return "Disconnected — open the menu to reconnect or switch harness."
-    }
-
-    private var macOverlayIcons: some View {
-        HStack(spacing: 8) {
-            // The harness switcher lives on the identity chip (chatToolbarPills),
-            // the single control that shows the active harness and switches
-            // between them — no separate switcher button here.
-
-            Button {
-                closeAllOverlays()
-                showSettingsOverlay = true
-            } label: {
-                Label("Settings", systemImage: "gearshape")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.settings)
-            .keyboardShortcut(",", modifiers: .command)
-            .accessibilityLabel("Settings")
-
-            Button {
-                closeAllOverlays()
-                showLiveSessions = true
-            } label: {
-                Label("Sessions", systemImage: "square.grid.2x2")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.sessions)
-            .keyboardShortcut("l", modifiers: .command)
-            .accessibilityLabel("Sessions")
-
-            Button {
-                closeAllOverlays()
-                showCronDashboard = true
-                CronRunHistoryStore.shared.markAllCronRunsRead()
-            } label: {
-                Label("Cron", systemImage: "clock.badge.checkmark")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.cron)
-            .overlay(alignment: .topTrailing) {
-                if cronRunStore.unreadCronRunCount > 0 {
-                    Text("\(cronRunStore.unreadCronRunCount)")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(Circle().fill(.red))
-                        .offset(x: 6, y: -4)
-                }
+            Button("Settings", systemImage: "gearshape") { openSurface { showSettingsOverlay = true } }
+                .keyboardShortcut(",", modifiers: .command)
+            Button("Sessions", systemImage: "square.grid.2x2") { openSurface { showLiveSessions = true } }
+            Button("Crons", systemImage: "clock.badge.checkmark") {
+                openSurface { showCronDashboard = true }
+                cronRunStore.markAllCronRunsRead()
             }
             .keyboardShortcut("k", modifiers: .command)
-            .accessibilityLabel("Cron Dashboard")
-
-            Button {
-                closeAllOverlays()
-                showActivitySheet = true
-            } label: {
-                Label("Activity", systemImage: activityInbox.unreadCount > 0 ? "bell.badge.fill" : "bell")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.activity)
-            .accessibilityLabel("Activity")
-            .accessibilityIdentifier("activityInboxButton")
-
-            Button {
-                closeAllOverlays()
-                showSkills = true
-            } label: {
-                Label("Skills", systemImage: "sparkles")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.skills)
-            .keyboardShortcut("j", modifiers: .command)
-            .accessibilityLabel("Skills")
-
-            Button {
-                closeAllOverlays()
-                showFeedSheet = true
-            } label: {
-                Label("Feed", systemImage: "newspaper")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.feed)
-            .keyboardShortcut("f", modifiers: .command)
-            .accessibilityLabel("Feed")
-
-            Button {
-                closeAllOverlays()
-                showLearning = true
-            } label: {
-                Label("Learning", systemImage: "books.vertical.fill")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.learning)
-            .keyboardShortcut("e", modifiers: .command)
-            .accessibilityLabel("Learning")
-
-            Button {
-                closeAllOverlays()
-                showGraphs = true
-            } label: {
-                Label("Graphs", systemImage: "network")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.wiki)
-            .keyboardShortcut("w", modifiers: .command)
-            .accessibilityLabel("Graphs")
-
-            Button {
-                closeAllOverlays()
-                showFiles = true
-            } label: {
-                Label("Files", systemImage: "folder")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.files)
-            .keyboardShortcut("b", modifiers: .command)
-            .accessibilityLabel("Files")
-
-            // Living artifacts — named models any writer maintains (chat,
-            // cron, workflows), rendered live. Cross-backend surface.
-            Button {
-                closeAllOverlays()
-                showArtifactsPane = true
-            } label: {
-                Label("Artifacts", systemImage: "internaldrive")
-                    .labelStyle(.iconOnly)
-            }
-            .toolbarIcon(.artifacts)
-            .keyboardShortcut("d", modifiers: .command)
-            .accessibilityLabel("Artifacts")
-
-            // Channels everyone on this gateway shares. Only where the
-            // gateway has a forum.
-            if capabilitiesStore.capabilities.supportsForum {
-                Button {
-                    closeAllOverlays()
-                    showForum = true
-                } label: {
-                    Label("Forum", systemImage: forumStore.hasUnread
-                          ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
-                        .labelStyle(.iconOnly)
-                }
-                .toolbarIcon(.forum)
-                .accessibilityLabel(forumStore.hasUnread ? "Forum, unread messages" : "Forum")
-            }
+            Button("Activity", systemImage: "bell") { openActivity() }
+                .accessibilityIdentifier("activityInboxButton")
+            Button("Skills", systemImage: "sparkles") { openSurface { showSkills = true } }
+                .keyboardShortcut("j", modifiers: .command)
+            Button("Feed", systemImage: "newspaper") { openSurface { showFeedSheet = true } }
+                .keyboardShortcut("f", modifiers: .command)
+            Button("Learning", systemImage: "books.vertical") { openSurface { showLearning = true } }
+                .keyboardShortcut("e", modifiers: .command)
+            Button("Graphs", systemImage: "network") { openSurface { showGraphs = true } }
+                .keyboardShortcut("w", modifiers: .command)
+            Button("Files", systemImage: "folder") { openSurface { showFiles = true } }
+                .keyboardShortcut("b", modifiers: .command)
+            Button("Artifacts", systemImage: "internaldrive") { openSurface { showArtifactsPane = true } }
+                .keyboardShortcut("d", modifiers: .command)
+            Divider()
+            Button("Connection Debug", systemImage: "wave.3.right.circle") { showGatewayDebugSheet = true }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
         }
-        .foregroundStyle(Theme.primary)
+        .accessibilityIdentifier("portalMoreButton")
     }
-    #endif
 
-    private var macSplitContent: some View {
-        ZStack {
-            HStack(spacing: 0) {
-                if isMacSidebarVisible {
-                    SessionListView(
-                        currentSessionID: chatViewModel.currentSessionID,
-                        onCreateSession: {
-                            Task { await createAndSwitchToNewSession() }
-                        },
-                        onOpenPanel: {
-                            closeAllOverlays()
-                            showCronDashboard = true
-                        }
-                    )
-                    .equatable()
-                    .environmentObject(sessionList)
-                    .frame(width: macSidebarWidth)
-                    // Creation feedback docks under the sidebar that owns the
-                    // New Session button — see sessionCreationStatusBar for
-                    // the silent-failure incident this closes.
-                    .overlay(alignment: .bottom) {
-                        sessionCreationStatusBar
-                            .background(Theme.surface)
-                            .overlay(alignment: .top) {
-                                Rectangle().fill(Theme.border).frame(height: 0.5)
-                            }
-                    }
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-
-                    Rectangle()
-                        .fill(Theme.border)
-                        .frame(width: 1)
-                }
-
-                #if os(macOS)
-                if let activeSession = sessionList.sessions.first(where: { $0.id == sessionList.activeSessionID }),
-                   activeSession.source?.lowercased() == "cron" {
-                    CronSessionView(session: activeSession)
-                        .environmentObject(chatViewModel)
-                        .environmentObject(gatewayClientWrapper)
-                        .id(activeSession.id)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ChatView()
-                        .environmentObject(chatViewModel)
-                        .environmentObject(gatewayClientWrapper)
-                        .environmentObject(capabilitiesStore)
-                        .id(chatViewModel.currentSessionID)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                #else
-                ChatView()
-                    .environmentObject(chatViewModel)
-                    .environmentObject(gatewayClientWrapper)
-                    .environmentObject(capabilitiesStore)
-                    .id(chatViewModel.currentSessionID)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                #endif
+    @ViewBuilder
+    private var chatWithCreationStatus: some View {
+        if inspectingSession && (isCreatingSession || sessionCreationError != nil) {
+            visibleChat.safeAreaInset(edge: .bottom, spacing: 0) {
+                sessionCreationStatusBar
             }
-            #if os(macOS)
-            // The chat stays mounted under every surface below; tell it so,
-            // or its click monitor pulls the keyboard back from their fields.
-            .environment(\.chatPaneIsCovered, isOverlayActive)
-            #endif
+        } else {
+            visibleChat
+        }
+    }
+
+    private var surfaceStack: some View {
+        ZStack {
+            chatWithCreationStatus
+                #if os(macOS)
+                .environment(\.chatPaneIsCovered, isOverlayActive || showHistory || showProfile)
+                #endif
+                .accessibilityHidden(isOverlayActive)
 
             if showLiveSessions {
                 #if os(macOS)
                 SessionsDashboardCanvas(onOpenSession: { sessionID in
                     showLiveSessions = false
-                    sessionList.selectSession(id: sessionID)
+                    inspectSession(sessionID)
                 })
                 .environmentObject(sessionList)
                 .environmentObject(gatewayClientWrapper)
@@ -1170,11 +693,18 @@ internal struct ContentView: View {
             }
 
             if showActivitySheet {
-                CommitmentAttentionView(viewModel: activityInbox, onOpenSession: openCommitmentSource)
-                    .environmentObject(gatewayClientWrapper)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.background)
-                    .transition(.opacity)
+                Group {
+                    if activityFirst {
+                        ActivityInboxView(viewModel: activityInbox, onOpenSession: openDurableSession)
+                    } else {
+                        CommitmentInboxView(gateway: gatewayClientWrapper.client, filter: $commitmentFilter,
+                                            hasThread: { threads.rootID(forCommitmentSource: $0) != nil },
+                                            onOpen: openCommitment)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.background)
+                .transition(.opacity)
             }
 
             if showCronDashboard {
@@ -1182,7 +712,7 @@ internal struct ContentView: View {
                     sessions: sessionList.sessions,
                     open: { sessionID in
                         closeAllOverlays()
-                        sessionList.selectSession(id: sessionID)
+                        inspectSession(sessionID)
                     }
                 )
                 #if os(macOS)
@@ -1194,13 +724,11 @@ internal struct ContentView: View {
                     .background(Theme.background)
                     .transition(.opacity)
                 #else
-                CronDashboardView()
-                    .environmentObject(gatewayClientWrapper)
-                    .environmentObject(sessionList)
-                    .cronSessionNavigator(cronNavigator)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.background)
-                    .transition(.opacity)
+                NavigationStack {
+                    CronListView().cronSessionNavigator(cronNavigator)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.background)
                 #endif
             }
 
@@ -1221,7 +749,7 @@ internal struct ContentView: View {
             }
 
             if showFeedSheet {
-                FeedView()
+                NavigationStack { FeedView() }
                     .environmentObject(gatewayClientWrapper)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.background)
@@ -1272,13 +800,6 @@ internal struct ContentView: View {
                     .transition(.opacity)
             }
 
-            if showForum {
-                forumView
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.background)
-                    .transition(.opacity)
-            }
-
             if showArtifactsPane {
                 #if os(macOS)
                 ArtifactCanvasView()
@@ -1295,8 +816,7 @@ internal struct ContentView: View {
                 ArtifactsPane { showArtifactsPane = false }
                     .environmentObject(gatewayClientWrapper)
                     .environment(\.openCron) { _ in
-                        showArtifactsPane = false
-                        selectedTab = 1
+                        openSurface { showCronDashboard = true }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.background)
@@ -1354,79 +874,23 @@ internal struct ContentView: View {
         }
     }
 
-    private func pushOwnedSessionOnIOS(_ sessionID: String) {
-        #if os(iOS)
-        // Check CONTAINMENT, not just .last: the createGeneration observer and
-        // createAndSwitchToNewSession can both push the same session in one
-        // runloop turn, before SwiftUI commits the first append — .last still
-        // reads the old value, so the same destination lands twice and the
-        // NavigationStack crashes or breaks back-navigation.
-        if !iOSNavigationPath.contains(sessionID) {
-            log.info("push iOS session \(sessionID)")
-            iOSNavigationPath.append(sessionID)
-        }
-        #endif
+    private func handleSessionSelection(_ newID: String?, previousID: String? = nil) {
+        guard let newID, newID == sessionList.activeSessionID,
+              let session = sessionList.sessions.first(where: { $0.id == newID }) else { return }
+        resumeVisibleSession(session.id, runtimeID: session.rpcID)
     }
 
-    private func handleSessionSelection(_ newID: String?, previousID: String? = nil) {
-        guard let newID else { return }
-
-        // Find the session and use its database ID for resume.
-        guard let session = sessionList.sessions.first(where: { $0.id == newID }) else { return }
-        let rpcID = session.rpcID
-
-        // (Re)wire the chat pipeline to the harness. setGatewayClient is
-        // identity-guarded, so re-setting the same client is a no-op.
+    private func resumeVisibleSession(_ id: String, runtimeID: String) {
         chatViewModel.setGatewayClient(gatewayClientWrapper.client)
-
-        if session.isOwned {
-            // Don't resume the session we just finished creating — the sentinel
-            // is set before createSession and stays set until the user clicks a
-            // different session, so all activeSessionID changes during creation
-            // (including the title-discovery dbID flip) are silently ignored.
-            if pendingCreatedSessionID == newID || pendingCreatedSessionID == rpcID || pendingCreatedSessionID == "__creating__" {
-                return
-            }
-            pendingCreatedSessionID = nil
-
-            pushOwnedSessionOnIOS(newID)
-
-            chatViewModel.bindRuntimeSession(displayID: newID, runtimeID: rpcID)
-            spawnTreeStore.bindRuntimeSession(displayID: newID, runtimeID: rpcID)
-
-            if rpcID == chatViewModel.currentSessionID {
-                return
-            }
-            let generation = chatViewModel.beginSwitchToSession(key: newID)
-            chatViewModel.refocusInput += 1
-            Task {
-                // session.resume expects the database-format ID.
-                let resumed = await chatViewModel.resumeSession(key: newID, generation: generation)
-                guard resumed else { return }
-                if let runtimeID = chatViewModel.currentSessionID {
-                    chatViewModel.bindRuntimeSession(displayID: newID, runtimeID: runtimeID)
-                    spawnTreeStore.bindRuntimeSession(displayID: newID, runtimeID: runtimeID)
-                }
-            }
-        } else {
-            // Non-owned session (Telegram/TUI/etc) — resume it into the chat
-            // view like any other. It loads read-only-ish (the transcript is
-            // shown; sending is gated by the session's own ownership), the same
-            // one session surface now used everywhere.
-            pushOwnedSessionOnIOS(newID)
-            chatViewModel.bindRuntimeSession(displayID: newID, runtimeID: rpcID)
-            spawnTreeStore.bindRuntimeSession(displayID: newID, runtimeID: rpcID)
-            if rpcID == chatViewModel.currentSessionID { return }
-            let generation = chatViewModel.beginSwitchToSession(key: newID)
-            chatViewModel.refocusInput += 1
-            Task {
-                let resumed = await chatViewModel.resumeSession(key: newID, generation: generation)
-                guard resumed else { return }
-                if let runtimeID = chatViewModel.currentSessionID {
-                    chatViewModel.bindRuntimeSession(displayID: newID, runtimeID: runtimeID)
-                    spawnTreeStore.bindRuntimeSession(displayID: newID, runtimeID: runtimeID)
-                }
-            }
+        chatViewModel.bindRuntimeSession(displayID: id, runtimeID: runtimeID)
+        spawnTreeStore.bindRuntimeSession(displayID: id, runtimeID: runtimeID)
+        guard chatViewModel.currentSessionID != runtimeID else { return }
+        let generation = chatViewModel.beginSwitchToSession(key: id)
+        chatViewModel.refocusInput += 1
+        Task {
+            guard await chatViewModel.resumeSession(key: id, generation: generation),
+                  let runtimeID = chatViewModel.currentSessionID else { return }
+            spawnTreeStore.bindRuntimeSession(displayID: id, runtimeID: runtimeID)
         }
     }
 
@@ -1444,14 +908,14 @@ internal struct ContentView: View {
     /// stateful permutation of the application is blocking it."
     @ViewBuilder
     private var sessionCreationStatusBar: some View {
-        if isCreatingSession || sessionCreationError != nil || chatViewModel.error != nil {
+        if isCreatingSession || sessionCreationError != nil {
             HStack(spacing: 8) {
                 if isCreatingSession {
                     PortalProgressView()
                         .scaleEffect(0.7)
                     Text("Creating session — connecting to the harness…")
                         .font(.caption)
-                } else if let error = sessionCreationError ?? chatViewModel.error {
+                } else if let error = sessionCreationError {
                     Image(systemName: "exclamationmark.triangle.fill")
                     Text(error)
                         .font(.caption)
@@ -1472,85 +936,342 @@ internal struct ContentView: View {
         }
     }
 
-    /// Create a session on the active harness.
+    private var chatHomeScope: ChatHomeScope {
+        ChatHomeScope(gatewayID: settings.activeGatewayID, address: settings.gatewayURL)
+    }
+
+    private func resetChatHome() {
+        homeScopeInUse = chatHomeScope
+        threads = threadStore.load(for: chatHomeScope)
+        inspectionReturnThread = nil
+        homeDraft = ""
+        threadDrafts = [:]
+        pendingRoots = []
+        threadErrors = [:]
+        busyReplyRequests = [:]
+        busyReplyNotices = [:]
+        closePrivateThread()
+        chatViewModel.inputText = ""
+        chatViewModel.pendingAttachments = []
+        sessionCreationError = nil
+        inspectingSession = false
+        closeAllOverlays()
+    }
+
+    @ViewBuilder
+    private var visibleChat: some View {
+        if homeScopeInUse == chatHomeScope && inspectingSession {
+            #if os(macOS)
+            if let session = sessionList.sessions.first(where: { $0.id == sessionList.activeSessionID }),
+               session.source?.lowercased() == "cron" {
+                CronSessionView(session: session).id(session.id)
+                    .environmentObject(chatViewModel)
+            } else {
+                nativeChat
+            }
+            #else
+            nativeChat
+            #endif
+        } else if homeScopeInUse == chatHomeScope {
+            if let selectedThread, let root = threads.roots.first(where: { $0.id == selectedThread }) {
+                if horizontalSizeClass == .compact {
+                    privateThread(root)
+                } else {
+                    HStack(spacing: 0) {
+                        privateChatHome
+                        Divider()
+                        privateThread(root).frame(idealWidth: 420, maxWidth: 520)
+                    }
+                }
+            } else {
+                privateChatHome
+            }
+        } else {
+            Color.clear
+        }
+    }
+
+    private var privateChatHome: some View {
+        PrivateChatView(persona: displayPersona, roots: threads.roots, selected: selectedThread,
+                        open: openPrivateThread, send: sendPrivateRoot, draft: $homeDraft)
+    }
+
+    private func privateThread(_ root: PrivateChatThreads.Root) -> some View {
+        let scope = chatHomeScope
+        return PrivateChatThreadView(
+            root: root, persona: displayPersona, ready: threadReady, connected: gatewayClientWrapper.isConnected,
+            waiting: pendingRoots.contains(root.id) || threadLoading,
+            error: threadErrors[root.id] ?? (threadReady && chatViewModel.error != nil ? "This thread encountered an error." : nil),
+            busyReplyNotice: busyReplyNotices[root.id], sendingBusyReply: busyReplyRequests[root.id] != nil,
+            commitment: openedCommitment.flatMap { $0.sourceSessionID == root.stableID ? $0 : nil },
+            draft: Binding(get: { threadDrafts[root.id, default: ""] }, set: { threadDrafts[root.id] = $0 }),
+            close: closePrivateThread, profile: { showProfile = true },
+            retry: {
+                if root.sessionKey == nil { startPrivateRoot(root) } else { openPrivateThread(root.id) }
+            },
+            send: { sendPrivateReply(root.id) },
+            sendBusy: { sendPrivateBusyReply(root.id, action: $0) }
+        )
+        .environmentObject(chatViewModel)
+        .environment(\.openAttachedChildSession, { childID in
+            guard scope == chatHomeScope, scope == homeScopeInUse else { return }
+            openDurableSession(childID)
+        })
+        .id(root.id)
+    }
+
+    private var nativeChat: some View {
+        let scope = chatHomeScope
+        return ChatView()
+            .environmentObject(chatViewModel)
+            .environment(\.openAttachedChildSession, { childID in
+                guard scope == chatHomeScope, scope == homeScopeInUse else { return }
+                openDurableSession(childID)
+            })
+            .id(chatViewModel.currentSessionID)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func persistThreads() { threadStore.save(threads, for: chatHomeScope) }
+
+    private func resolveThreadSessions() {
+        guard homeScopeInUse == chatHomeScope else { return }
+        var changed = false
+        for root in threads.roots where root.stableID == nil {
+            guard let runtimeID = root.runtimeID,
+                  let stable = sessionList.sessions.first(where: { $0.gatewayID == runtimeID && $0.id != runtimeID }) else {
+                continue
+            }
+            threads.resolveStableID(stable.id, forRuntime: runtimeID)
+            chatViewModel.bindRuntimeSession(displayID: stable.id, runtimeID: runtimeID)
+            spawnTreeStore.bindRuntimeSession(displayID: stable.id, runtimeID: runtimeID)
+            changed = true
+        }
+        if changed { persistThreads() }
+    }
+
+    private func sendPrivateRoot() {
+        guard homeScopeInUse == chatHomeScope, !forumStore.isForumOnly,
+              let root = threads.addRoot(homeDraft) else { return }
+        homeDraft = ""
+        persistThreads()
+        startPrivateRoot(root)
+    }
+
+    private func startPrivateRoot(_ root: PrivateChatThreads.Root) {
+        let scope = chatHomeScope
+        guard homeScopeInUse == scope, !forumStore.isForumOnly,
+              threads.roots.contains(where: { $0.id == root.id && $0.runtimeID == nil }),
+              pendingRoots.insert(root.id).inserted else { return }
+        threadErrors[root.id] = nil
+        Task { @MainActor in
+            var runtimeID: String?
+            do {
+                guard let client = await gatewayClientWrapper.connectedClient(using: settings, timeout: 12),
+                      scope == chatHomeScope, scope == homeScopeInUse, !forumStore.isForumOnly else {
+                    throw GatewayError.notConnected
+                }
+                wireUpClient(client)
+                let identity = try await client.createSessionIdentity()
+                let runtime = identity.runtimeID
+                guard scope == chatHomeScope, scope == homeScopeInUse, !forumStore.isForumOnly,
+                      client === gatewayClientWrapper.client else { throw GatewayError.notConnected }
+                runtimeID = runtime
+                threads.bindRuntime(runtime, to: root.id)
+                if let stable = identity.stableID {
+                    threads.resolveStableID(stable, forRuntime: runtime)
+                    chatViewModel.bindRuntimeSession(displayID: stable, runtimeID: runtime)
+                    spawnTreeStore.bindRuntimeSession(displayID: stable, runtimeID: runtime)
+                }
+                persistThreads()
+                sessionList.registerOwnedSession(shortHexID: runtime, select: false)
+                spawnTreeStore.createTree(sessionID: runtime)
+                try await chatViewModel.submitPrivateRoot(root.text, runtimeID: runtime, using: client)
+            } catch {
+                guard scope == chatHomeScope, scope == homeScopeInUse else { return }
+                threadErrors[root.id] = runtimeID == nil
+                    ? "Couldn’t start this thread. Check the connection and retry."
+                    : "Couldn’t confirm delivery. Reopen the thread before sending again."
+            }
+            guard scope == chatHomeScope, scope == homeScopeInUse else { return }
+            pendingRoots.remove(root.id)
+            if selectedThread == root.id, runtimeID != nil { openPrivateThread(root.id, keepError: true) }
+        }
+    }
+
+    private func openPrivateThread(_ id: UUID) { openPrivateThread(id, keepError: false) }
+
+    private func openPrivateThread(_ id: UUID, keepError: Bool) {
+        let scope = chatHomeScope
+        guard homeScopeInUse == scope, !forumStore.isForumOnly,
+              let root = threads.roots.first(where: { $0.id == id }) else { return }
+        openedCommitment = nil
+        chatViewModel.invalidatePrivateThreadSelection()
+        selectedThread = id
+        threadReady = false
+        let request = UUID()
+        threadRequest = request
+        threadLoading = false
+        guard !pendingRoots.contains(id) else { return }
+        guard let key = root.sessionKey else {
+            threadErrors[id] = "This thread hasn’t been sent. Retry to send its first message."
+            return
+        }
+        if !keepError { threadErrors[id] = nil }
+        threadLoading = true
+        Task { @MainActor in
+            let client = await gatewayClientWrapper.connectedClient(using: settings, timeout: 12)
+            guard threadRequest == request, scope == chatHomeScope, !forumStore.isForumOnly else { return }
+            let opened: Bool
+            if let client, client === gatewayClientWrapper.client {
+                wireUpClient(client)
+                opened = await chatViewModel.selectPrivateThread(key: key, freshRuntime: root.runtimeID)
+            } else {
+                opened = false
+            }
+            guard threadRequest == request, scope == chatHomeScope, !forumStore.isForumOnly else { return }
+            threadLoading = false
+            threadReady = opened
+            if opened {
+                threads.recordReplyCount(PrivateChatThreads.replyCount(in: chatViewModel.messages), forSession: key)
+                persistThreads()
+            } else {
+                threadErrors[id] = "Couldn’t open this thread. Reconnect and retry."
+            }
+        }
+    }
+
+    private func sendPrivateReply(_ id: UUID) {
+        guard !inspectingSession, selectedThread == id, threadReady, gatewayClientWrapper.isConnected,
+              busyReplyRequests[id] == nil,
+              homeScopeInUse == chatHomeScope,
+              let key = threads.roots.first(where: { $0.id == id })?.sessionKey,
+              let draft = threadDrafts[id], !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let scope = chatHomeScope
+        let request = threadRequest
+        Task { @MainActor in
+            guard request == threadRequest, scope == chatHomeScope, !chatViewModel.isStreaming,
+                  threadDrafts[id] == draft else { return }
+            chatViewModel.inputText = draft
+            chatViewModel.pendingAttachments = []
+            threadErrors[id] = nil
+            busyReplyNotices[id] = nil
+            await chatViewModel.submitPrivateReply(expectedKey: key) {
+                guard scope == chatHomeScope, threadDrafts[id] == draft else { return }
+                threadDrafts[id] = nil
+            }
+        }
+    }
+
+    private func sendPrivateBusyReply(_ id: UUID, action: PrivateThreadBusyAction) {
+        guard !inspectingSession, selectedThread == id, threadReady, gatewayClientWrapper.isConnected,
+              homeScopeInUse == chatHomeScope, busyReplyRequests[id] == nil,
+              let key = threads.roots.first(where: { $0.id == id })?.sessionKey,
+              let draft = threadDrafts[id], !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let selection = threadRequest
+        let operation = UUID()
+        busyReplyRequests[id] = operation
+        busyReplyNotices[id] = nil
+        let scope = chatHomeScope
+        Task { @MainActor in
+            defer { if busyReplyRequests[id] == operation { busyReplyRequests[id] = nil } }
+            guard selection == threadRequest, scope == chatHomeScope else { return }
+            do {
+                let receipt = try await chatViewModel.submitPrivateBusyReply(draft, expectedKey: key, action: action)
+                guard scope == chatHomeScope, busyReplyRequests[id] == operation else { return }
+                if receipt != .steerRejected, threadDrafts[id] == draft { threadDrafts[id] = nil }
+                busyReplyNotices[id] = switch receipt {
+                case .steerAccepted: "Steering request accepted."
+                case .queued: "Follow-up queued."
+                case .started: "Follow-up started."
+                case .steerRejected: "Steering was not accepted. Your draft is still here."
+                }
+            } catch {
+                guard scope == chatHomeScope, busyReplyRequests[id] == operation else { return }
+                busyReplyNotices[id] = "Couldn’t confirm delivery. Check the thread before sending again."
+            }
+        }
+    }
+
+    private func closePrivateThread() {
+        openedCommitment = nil
+        if selectedThread != nil { chatViewModel.invalidatePrivateThreadSelection() }
+        selectedThread = nil
+        threadRequest = UUID()
+        threadReady = false
+        threadLoading = false
+    }
+
+    private func beginInspection() -> Bool {
+        guard !isCreatingSession else { return false }
+        if !inspectingSession { inspectionReturnThread = selectedThread }
+        closePrivateThread()
+        chatViewModel.inputText = ""
+        chatViewModel.pendingAttachments = []
+        inspectingSession = true
+        closeAllOverlays()
+        return true
+    }
+
+    private func selectVisibleRow(_ id: String?) {
+        lastProcessedSelectionID = id
+        sessionList.isSuppressingSelectionHandler = false
+        sessionList.activeSessionID = id
+    }
+
+    private func inspectSession(_ id: String) {
+        guard let session = sessionList.sessions.first(where: { $0.id == id || $0.rpcID == id }) else { return }
+        guard beginInspection() else { return }
+        selectVisibleRow(session.id)
+        resumeVisibleSession(session.id, runtimeID: session.rpcID)
+    }
+
+    private func returnToChatHome() {
+        guard !isCreatingSession else { return }
+        closeAllOverlays()
+        guard inspectingSession else { return }
+        inspectingSession = false
+        selectVisibleRow(nil)
+        if let id = inspectionReturnThread {
+            inspectionReturnThread = nil
+            openPrivateThread(id)
+        }
+    }
+
     @MainActor
     private func createAndSwitchToNewSession() async {
-        guard !isCreatingSession else { return }
+        let scope = chatHomeScope
+        if homeScopeInUse != scope { resetChatHome() }
+        guard beginInspection() else { return }
         isCreatingSession = true
+        closeAllOverlays()
         sessionCreationError = nil
-        // The status bar falls back to `chatViewModel.error`, so a failure left
-        // over from the PREVIOUS session (a dropped submit, a stale reconnect)
-        // kept reading as this create's failure — a successful create still
-        // ended on "Session connection lost. Please try again." with a Retry
-        // button that made yet another session.
         chatViewModel.error = nil
         defer { isCreatingSession = false }
 
-        // connectWithRetry, not a single connectIfNeeded: on iOS the socket
-        // dies on every backgrounding, and the first reconnect attempt after
-        // foregrounding often races the network path coming back up (radio
-        // wake). A failed first connect is terminal without retry, which made
-        // "New Session" right after foregrounding reliably fail on iOS.
         await gatewayClientWrapper.connectWithRetry(using: settings)
-        guard let connectedClient = await gatewayClientWrapper.connectedClient(using: settings, timeout: 12) else {
-            log.error("createAndSwitchToNewSession failed: gateway not connected")
-            sessionCreationError = "Harness is not connected"
+        guard scope == chatHomeScope else { return }
+        guard let client = await gatewayClientWrapper.connectedClient(using: settings, timeout: 12) else {
+            if scope == chatHomeScope { sessionCreationError = "Harness is not connected. Try again when it’s available." }
             return
         }
-        wireUpClient(connectedClient)
-
-        log.info("createAndSwitchToNewSession starting session.create")
-        shouldSuppressNextCreateGenerationPush = true
-        pendingCreatedSessionID = "__creating__"
+        guard scope == chatHomeScope, !forumStore.isForumOnly else { return }
+        wireUpClient(client)
+        let previousID = chatViewModel.currentSessionID
         await chatViewModel.createSession()
-
-        // Every failure exit below MUST release the "__creating__" sentinel:
-        // handleSessionSelection early-returns while it is set, so a leaked
-        // sentinel swallows every subsequent session selection (new AND
-        // existing) until app restart (#178).
-        if let error = chatViewModel.error {
-            shouldSuppressNextCreateGenerationPush = false
-            pendingCreatedSessionID = nil
-            sessionCreationError = error
+        guard scope == chatHomeScope, client === gatewayClientWrapper.client else { return }
+        guard chatViewModel.error == nil, let sid = chatViewModel.currentSessionID, sid != previousID else {
+            sessionCreationError = chatViewModel.error ?? "Session create returned no new session ID."
             return
         }
 
-        guard let sid = chatViewModel.currentSessionID else {
-            shouldSuppressNextCreateGenerationPush = false
-            pendingCreatedSessionID = nil
-            sessionCreationError = "Session create returned no session ID"
-            return
-        }
-
-        pendingCreatedSessionID = sid
         sessionList.registerOwnedSession(shortHexID: sid)
-        sessionList.setRunState(.queued, for: sid)
-        sessionList.selectSession(id: sid)
+        selectVisibleRow(sid)
         chatViewModel.bindRuntimeSession(displayID: sid, runtimeID: sid)
         spawnTreeStore.createTree(sessionID: sid)
         spawnTreeStore.bindRuntimeSession(displayID: sid, runtimeID: sid)
-        pushOwnedSessionOnIOS(sid)
-    }
-
-    // MARK: - Wiring
-
-    /// New Session control: a plain button when only the home gateway
-    /// exists; a menu offering each backend when session-scoped entries
-    /// are saved.
-    @ViewBuilder
-    private var newSessionControl: some View {
-        // Plain button: New Session always targets the active harness; the
-        // harness switcher is the single place to change which that is.
-        Button("New Session") {
-            Task { await createAndSwitchToNewSession() }
-        }
-        .portalButton(prominent: true)
-        .help(newSessionHelp)
-    }
-
-    private var newSessionHelp: String {
-        guard let active = settings.activeGateway else { return "Create a new session" }
-        return "Create a new session on \(active.displayName)"
+        chatViewModel.pendingAttachments = []
+        chatViewModel.inputText = ""
     }
 
     private func wireUpClient(_ client: GatewayClient? = nil) {
@@ -1563,7 +1284,7 @@ internal struct ContentView: View {
         forumStore.setClient(client)
         LearningStore.shared.setClient(client)
         observeChatRunState()
-spawnTreeStore.subscribe(to: client)
+        spawnTreeStore.subscribe(to: client)
         cronPoller.setGatewayClient(client)
         refreshPersona()
     }
@@ -1606,10 +1327,11 @@ spawnTreeStore.subscribe(to: client)
         sessionList.updateSessionTitle(id: sid, title: newTitle)
     }
 
-    /// A durable source may no longer be in the paginated sidebar. Resume its
-    /// real transcript directly, with the chat pipeline's normal switch fence.
-    private func openCommitmentSource(_ sourceID: String) {
-        revealChatSurface()
+    /// Workers and commitment sources need not appear in the paginated sidebar.
+    /// Resume by stable key through the normal session switch fence.
+    private func openDurableSession(_ sourceID: String) {
+        guard beginInspection() else { return }
+        selectVisibleRow(nil)
         chatViewModel.setGatewayClient(gatewayClientWrapper.client)
         let generation = chatViewModel.beginSwitchToSession(key: sourceID)
         Task {
@@ -1618,9 +1340,21 @@ spawnTreeStore.subscribe(to: client)
                 chatViewModel.bindRuntimeSession(displayID: sourceID, runtimeID: runtimeID)
                 spawnTreeStore.bindRuntimeSession(displayID: sourceID, runtimeID: runtimeID)
             }
-            _ = resolveAndSelectSession(sourceID)
-            pushOwnedSessionOnIOS(sourceID)
         }
+    }
+
+    private func openCommitment(_ item: PromptCommitment) {
+        guard homeScopeInUse == chatHomeScope, !isCreatingSession else { return }
+        guard let root = threads.rootID(forCommitmentSource: item.sourceSessionID) else {
+            openDurableSession(item.sourceSessionID)
+            return
+        }
+        closeAllOverlays()
+        inspectingSession = false
+        inspectionReturnThread = nil
+        selectVisibleRow(nil)
+        openPrivateThread(root)
+        openedCommitment = item
     }
 
     private func switchToSession(from notification: Notification) {
@@ -1662,18 +1396,8 @@ spawnTreeStore.subscribe(to: client)
         }
     }
 
-    /// Bring the chat to the front so a session switch is visible: on macOS
-    /// every top-level surface is an opaque overlay above the chat; on iOS the
-    /// chat is tab 0 and the artifact pane / sheets sit over it.
     private func revealChatSurface() {
-        #if os(macOS)
         closeAllOverlays()
-        #else
-        showActivitySheet = false
-        showLiveSessions = false
-        showArtifactsPane = false
-        selectedTab = 0
-        #endif
     }
 
     /// Select the sidebar row matching a stable DB id OR a runtime gateway id.
@@ -1683,71 +1407,27 @@ spawnTreeStore.subscribe(to: client)
         guard let session = sessionList.sessions.first(where: {
             $0.id == sessionID || $0.gatewayID == sessionID
         }) else { return false }
-        sessionList.selectSession(id: session.id)
+        inspectSession(session.id)
         return true
     }
 
-    /// What a member sees: the forum, and the artifacts shared with them.
-    private var memberSurfaces: some View {
-        VStack(spacing: 0) {
-            if capabilitiesStore.capabilities.supportsArtifactSharing {
-                Picker("Surface", selection: $memberSurface) {
-                    Text("Forum").tag(MemberSurface.forum)
-                    Text("Shared artifacts").tag(MemberSurface.artifacts)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 320)
-                .padding(.vertical, 8)
-                .accessibilityIdentifier("memberSurfacePicker")
+    /// Existing restricted credentials must never fall through into private chat.
+    private var restrictedMemberSurface: some View {
+        VStack {
+            HStack {
+                Spacer()
+                Button("Sign Out", action: signOutOfForum).padding()
             }
-            switch memberSurface {
-            case .forum:
-                forumView
-            case .artifacts:
-                // The artifact list asks the gateway, which answers a member
-                // with the shared ones only.
-                ArtifactsPane { memberSurface = .forum }
+            if capabilitiesStore.capabilities.supportsArtifactSharing {
+                ArtifactsPane { }
                     .environmentObject(gatewayClientWrapper)
                     .environmentObject(capabilitiesStore)
+            } else {
+                ContentUnavailableView("Private chat unavailable", systemImage: "lock",
+                    description: Text("This account does not have access to private chat."))
             }
         }
         .background(Theme.background)
-    }
-
-    /// The Forum, wired to this app's settings: who is signed in, with what,
-    /// and how to leave or switch.
-    private var forumView: some View {
-        ForumView(
-            gatewayAddress: settings.gatewayURL, sessionToken: settings.apiKey,
-            onSignOut: signOutOfForum, onSwitchAccount: { showForumSignIn = true },
-            onAdminAccount: { adoptForumSession(gateway: settings.gatewayURL, $0) })
-            .environmentObject(forumStore)
-    }
-
-    /// A username and password were accepted: keep the token the gateway
-    /// gave back as a saved gateway under the person's name, and switch to it.
-    /// The password itself is not kept anywhere.
-    private func adoptForumSession(gateway: String, _ session: ForumSignIn.Session) {
-        let name = ForumSignIn.gatewayName(for: gateway, member: session.member)
-        // Signing in again as the same person on the same gateway replaces the old
-        // token instead of leaving a second entry beside one that no longer works.
-        if var existing = settings.savedGateways.first(where: { $0.name == name && $0.url == gateway }) {
-            existing.apiKey = session.token
-            settings.updateGateway(existing)
-            settings.selectGateway(existing)
-        } else {
-            settings.addGateway(name: name, url: gateway, apiKey: session.token)
-        }
-        settings.validate()
-    }
-
-    /// Sign in from an invitation the reader confirmed: the forum becomes a
-    /// saved gateway under their name, and the active one.
-    private func joinForum(_ request: ForumJoinRequest) {
-        settings.addGateway(name: request.gatewayName, url: request.gateway, apiKey: request.token)
-        // A first launch has no gateway yet; this is what onboarding would have done.
-        settings.validate()
     }
 
     /// Leave a forum joined from an invitation: forget its gateway and token.
@@ -1783,12 +1463,11 @@ spawnTreeStore.subscribe(to: client)
                 resolveAndSelectSession(id)
             }
         case .activity:
-            showActivitySheet = true
+            openActivity()
         case .xOAuth(let code, let state):
             Task { await xAuth.handleCallback(code: code, state: state) }
-        case .forumJoin(let gateway, let token, let name):
-            // Reached from an in-app tap; the OS-delivered link is caught at the root.
-            pendingForumJoin = ForumJoinRequest(gateway: gateway, token: token, name: name)
+        case .forumJoin:
+            break // Kept in the decoder for legacy links; no native route.
         }
     }
 
@@ -1798,12 +1477,7 @@ spawnTreeStore.subscribe(to: client)
     private func handleCurriculumReady(_ course: Curriculum?) {
         guard let course else { return }
         pendingCurriculumID = course.id
-        #if os(iOS)
-        selectedTab = 6
-        #else
-        closeAllOverlays()
-        showLearning = true
-        #endif
+        openSurface { showLearning = true }
         chatViewModel.clearCurriculumSignal()
     }
 
