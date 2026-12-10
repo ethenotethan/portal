@@ -460,6 +460,23 @@ internal struct SessionHealthMonitorTests {
         #expect(readme.contains("Trigger:  test"))
     }
 
+    @Test("a failed manual capture returns nil without publishing a nonexistent bundle")
+    internal func failedManualCapture() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let blockedRoot = root.appendingPathComponent("not-a-directory")
+        try Data("occupied".utf8).write(to: blockedRoot)
+        let recorder = Recorder()
+        let monitor = makeMonitor(root: blockedRoot, clock: Clock(), recorder: recorder)
+
+        let folder = await monitor.captureNow(trigger: "expected write failure")
+
+        #expect(folder == nil)
+        #expect(recorder.isEmpty)
+        #expect(monitor.status.lastBundle == nil)
+        #expect(monitor.status.lastFindings.isEmpty)
+    }
+
     @Test("the interval is one of the allowed values and persists")
     internal func interval() throws {
         let root = try temporaryRoot()
