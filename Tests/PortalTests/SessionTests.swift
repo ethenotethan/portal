@@ -586,6 +586,26 @@ internal struct SessionListViewModelTests {
 
         #expect(vm.sessions.first?.displayRunState == SessionRunState.streaming)
     }
+
+    @Test("gateway switch clears session identity and live run state")
+    @MainActor
+    internal func gatewaySwitchClearsSessionState() {
+        let vm = SessionListViewModel()
+        var session = Session(id: "stable", messageCount: 0)
+        session.gatewayID = "runtime"
+        vm.sessions = [session]
+        vm.activeSessionID = session.id
+        vm.isLoading = true
+        vm.setRunState(.streaming, for: "runtime")
+
+        vm.resetForGatewaySwitch()
+
+        #expect(vm.sessions.isEmpty)
+        #expect(vm.activeSessionID == nil)
+        #expect(vm.isLoading == false)
+        #expect(vm.runState(for: "stable") == nil)
+        #expect(vm.runState(for: "runtime") == nil)
+    }
 }
 
 
