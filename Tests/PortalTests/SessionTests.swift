@@ -508,6 +508,18 @@ internal struct SessionListViewModelTests {
         #expect(subtitle.contains("telegram"))
         #expect(subtitle.contains("5 msgs"))
     }
+
+    @Test("owned session subtitles use the visible skin instead of the gateway source")
+    @MainActor
+    internal func ownedSessionSubtitleUsesVisibleSkin() {
+        let vm = SessionListViewModel()
+        let empty = Session(id: "empty", source: "tui", messageCount: 0)
+        let active = Session(id: "active", source: "tui", messageCount: 7)
+
+        #expect(vm.subtitleForOwnedSession(empty, skin: .tui) == "TUI")
+        #expect(vm.subtitleForOwnedSession(active, skin: .darkManga) == "Dark Manga · 7 msgs")
+    }
+
     @Test("pinned sessions sort before unpinned sessions")
     @MainActor
     internal func pinnedSessionsSortFirst() async {
