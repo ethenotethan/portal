@@ -3,6 +3,15 @@ import SwiftUI
 /// Message body for the private transcript; the thread owns the author row.
 internal struct PrivateThreadRichReply: View {
     internal let message: ChatMessage
+    internal let requestDownload: @MainActor (UUID) async -> Void
+
+    internal init(
+        message: ChatMessage,
+        requestDownload: @escaping @MainActor (UUID) async -> Void = { _ in }
+    ) {
+        self.message = message
+        self.requestDownload = requestDownload
+    }
 
     internal struct Presentation {
         internal let markdown: String
@@ -23,7 +32,7 @@ internal struct PrivateThreadRichReply: View {
                 MarkdownContentView(text: reply.markdown, isStreaming: message.isStreaming, richReply: true)
             }
             ForEach(reply.attachments) { attachment in
-                AttachmentChipView(attachment: attachment)
+                AttachmentChipView(attachment: attachment, requestDownload: requestDownload)
             }
         }
     }
