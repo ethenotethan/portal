@@ -31,12 +31,15 @@ internal final class VoiceBackendSpy: PrivateThreadBusyBackend {
     internal private(set) var recordActions: [String] = []
     internal private(set) var submittedPrompts: [(sessionID: String, text: String)] = []
     internal private(set) var submittedChatModes: [Bool] = []
+    internal private(set) var downloadedURLs: [URL] = []
+    internal var resumedMessages: [[String: AnyCodable]] = []
+    internal var downloadedData = Data("downloaded attachment".utf8)
     internal var failVoiceToggle = false
     internal var failVoiceRecord = false
 
     internal func createSession(cols: Int) async throws -> String { "voice-session" }
     internal func resumeSession(key: String) async throws -> (sessionID: String, messages: [[String: AnyCodable]]) {
-        (key, [])
+        (key, resumedMessages)
     }
     internal func sessionHistory(sessionID: String) async throws -> [[String: AnyCodable]] { [] }
     internal func interrupt(sessionID: String) async throws {}
@@ -58,7 +61,10 @@ internal final class VoiceBackendSpy: PrivateThreadBusyBackend {
     internal func uploadFile(data: Data, filename: String, mimeType: String, sessionID: String?) async throws -> String {
         filename
     }
-    internal func downloadFile(from url: URL, token: String?) async throws -> Data { Data() }
+    internal func downloadFile(from url: URL, token: String?) async throws -> Data {
+        downloadedURLs.append(url)
+        return downloadedData
+    }
     internal func attachImage(path: String, sessionID: String?) async throws {}
 
     internal func voiceToggle(action: String) async throws -> [String: AnyCodable]? {

@@ -3372,6 +3372,61 @@ client.eventStream
 
     // MARK: - Remote Attachment Downloads
 
+    /// Download one rendered remote attachment, including attachments restored
+    /// from history after their original `message.complete` event has passed.
+    /// The attachment chip calls this on appear and retry; live completions also
+    /// use it through `prefetchRemoteAttachments()` below.
+    internal func downloadRemoteAttachment(attachmentID: UUID) async {
+        guard let client = gatewayClient,
+              let runtimeID = sessionID else { return }
+        let displayID = displaySessionID(for: runtimeID)
+        guard let attachment = messages.lazy.flatMap(\.attachments).first(where: { $0.id == attachmentID }),
+              case .remote(let url) = attachment.source else { return }
+        switch attachment.downloadState {
+        case .downloading, .ready:
+            return
+        case .notStarted, .failed:
+            break
+        }
+
+        updateAttachmentDownloadState(.downloading(progress: 0), attachmentID: attachmentID, displayID: displayID)
+        do {
+            let data = try await client.downloadFile(from: url, token: client.apiKey)
+            attachment.persistToDisk(data: data)
+            updateAttachmentDownloadState(.ready(data: data), attachmentID: attachmentID, displayID: displayID)
+        } catch {
+            log.error("Attachment download failed for \(attachment.fileName): \(error)")
+            updateAttachmentDownloadState(
+                .failed(error: error.localizedDescription),
+                attachmentID: attachmentID,
+                displayID: displayID
+            )
+        }
+    }
+
+    private func updateAttachmentDownloadState(
+        _ downloadState: FileAttachment.DownloadState,
+        attachmentID: UUID,
+        displayID: String
+    ) {
+        if var state = sessionStates[displayID],
+           let messageIndex = state.messages.firstIndex(where: { message in
+               message.attachments.contains(where: { $0.id == attachmentID })
+           }),
+           let attachmentIndex = state.messages[messageIndex].attachments.firstIndex(where: { $0.id == attachmentID }) {
+            state.messages[messageIndex].attachments[attachmentIndex].downloadState = downloadState
+            sessionStates[displayID] = state
+        }
+        guard let current = sessionID,
+              displaySessionID(for: current) == displayID,
+              let messageIndex = messages.firstIndex(where: { message in
+                  message.attachments.contains(where: { $0.id == attachmentID })
+              }),
+              let attachmentIndex = messages[messageIndex].attachments.firstIndex(where: { $0.id == attachmentID })
+        else { return }
+        messages[messageIndex].attachments[attachmentIndex].downloadState = downloadState
+    }
+
     /// Parse MEDIA: attachments, rewriting any loopback host on remote URLs to
     /// the connected backend's reachable host so delivered PDFs/videos open and
     /// download off-device (agents emit `http://localhost:8642/v1/files/…`).
@@ -3385,38 +3440,16 @@ client.eventStream
     /// Called after message.complete to start downloading files so they're ready
     /// by the time the user taps a chip.
     private func prefetchRemoteAttachments() {
-        guard let client = gatewayClient,
+        guard gatewayClient != nil,
               let lastIdx = messages.lastIndex(where: { $0.role == .assistant }) else { return }
 
         let remoteAttachments = messages[lastIdx].attachments.filter { $0.isRemote }
 
         for attachment in remoteAttachments {
-            guard case .remote(let url) = attachment.source else { continue }
             guard case .notStarted = attachment.downloadState else { continue }
-
-            let attachmentID = attachment.id
-            let token = client.apiKey
-
             log.info("Pre-fetching remote attachment: \(attachment.fileName)")
-
             Task { [weak self] in
-                guard let self else { return }
-                do {
-                    let data = try await client.downloadFile(from: url, token: token)
-                    // Update the attachment in the message
-                    if let msgIdx = self.messages.lastIndex(where: { $0.role == .assistant }),
-                       let attIdx = self.messages[msgIdx].attachments.firstIndex(where: { $0.id == attachmentID }) {
-                        self.messages[msgIdx].attachments[attIdx].downloadState = .ready(data: data)
-                        // Persist to disk cache so file survives app restarts
-                        self.messages[msgIdx].attachments[attIdx].persistToDisk(data: data)
-                    }
-                } catch {
-                    log.error("Pre-fetch failed for \(attachment.fileName): \(error)")
-                    if let msgIdx = self.messages.lastIndex(where: { $0.role == .assistant }),
-                       let attIdx = self.messages[msgIdx].attachments.firstIndex(where: { $0.id == attachmentID }) {
-                        self.messages[msgIdx].attachments[attIdx].downloadState = .failed(error: error.localizedDescription)
-                    }
-                }
+                await self?.downloadRemoteAttachment(attachmentID: attachment.id)
             }
         }
     }

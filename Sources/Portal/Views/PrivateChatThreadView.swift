@@ -178,7 +178,9 @@ internal struct PrivateChatThreadView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("\(persona.name) Profile")
                             .accessibilityIdentifier("portalThreadProfile")
-                            PrivateThreadRichReply(message: message)
+                            PrivateThreadRichReply(message: message) { attachmentID in
+                                await chat.downloadRemoteAttachment(attachmentID: attachmentID)
+                            }
                         }
                     }
                 }
