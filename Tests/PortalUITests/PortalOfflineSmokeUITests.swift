@@ -30,9 +30,10 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Autopilot"].waitForExistence(timeout: 5))
         app.buttons["portalSurfaceBack"].tap()
 
-        app.buttons["portalMoreButton"].tap()
+        let more = app.buttons["portalMoreButton"]
+        tapCenter(of: more)
         if !app.buttons["Settings"].waitForExistence(timeout: 2) {
-            app.buttons["portalMoreButton"].tap()
+            tapCenter(of: more)
         }
         for name in ["Settings", "Sessions", "Crons", "Activity", "Skills", "Feed", "Learning", "Graphs", "Files", "Artifacts"] {
             XCTAssertTrue(app.buttons[name].exists, "Missing clickout: \(name)")
@@ -104,13 +105,13 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(application.descendants(matching: .any)["portalThreadReply"].firstMatch.exists)
 
         let activityPane = application.scrollViews["portalThreadSessionActivityPane"]
-        let unlinkedRun = application.staticTexts["Unlinked fixture run"]
+        let unlinkedRun = application.buttons["Unlinked fixture run"]
         XCTAssertTrue(scroll(activityPane, to: unlinkedRun), "Unlinked delegated work should be reachable in activity")
         unlinkedRun.tap()
         XCTAssertTrue(application.staticTexts["Unlinked fixture result"].waitForExistence(timeout: 5))
         application.buttons["Done"].tap()
 
-        let linkedRun = application.staticTexts["Linked fixture run"]
+        let linkedRun = application.buttons["Linked fixture run"]
         XCTAssertTrue(scroll(activityPane, to: linkedRun), "Linked delegated work should be reachable in activity")
         linkedRun.tap()
         let child = application.staticTexts["Transcript from the real child"]
@@ -191,6 +192,12 @@ final class PortalOfflineSmokeUITests: XCTestCase {
             scrollView.swipeUp()
         }
         return element.exists && element.isHittable
+    }
+
+    @MainActor
+    private func tapCenter(of element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     @MainActor
