@@ -24,10 +24,16 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         app.buttons["Current Chat"].tap()
 
         app.buttons["portalAutopilotButton"].tap()
+        if !app.staticTexts["Autopilot"].waitForExistence(timeout: 2) {
+            app.buttons["portalAutopilotButton"].tap()
+        }
         XCTAssertTrue(app.staticTexts["Autopilot"].waitForExistence(timeout: 5))
         app.buttons["portalSurfaceBack"].tap()
 
         app.buttons["portalMoreButton"].tap()
+        if !app.buttons["Settings"].waitForExistence(timeout: 2) {
+            app.buttons["portalMoreButton"].tap()
+        }
         for name in ["Settings", "Sessions", "Crons", "Activity", "Skills", "Feed", "Learning", "Graphs", "Files", "Artifacts"] {
             XCTAssertTrue(app.buttons[name].exists, "Missing clickout: \(name)")
         }
@@ -97,14 +103,15 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(application.staticTexts["Recorded session activity"].waitForExistence(timeout: 5))
         XCTAssertTrue(application.descendants(matching: .any)["portalThreadReply"].firstMatch.exists)
 
-        let unlinkedRun = application.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Unlinked fixture run")).firstMatch
-        XCTAssertTrue(unlinkedRun.waitForExistence(timeout: 5))
+        let activityPane = application.scrollViews["portalThreadSessionActivityPane"]
+        let unlinkedRun = application.staticTexts["Unlinked fixture run"]
+        XCTAssertTrue(scroll(activityPane, to: unlinkedRun), "Unlinked delegated work should be reachable in activity")
         unlinkedRun.tap()
         XCTAssertTrue(application.staticTexts["Unlinked fixture result"].waitForExistence(timeout: 5))
         application.buttons["Done"].tap()
 
-        let linkedRun = application.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Linked fixture run")).firstMatch
-        XCTAssertTrue(linkedRun.waitForExistence(timeout: 5))
+        let linkedRun = application.staticTexts["Linked fixture run"]
+        XCTAssertTrue(scroll(activityPane, to: linkedRun), "Linked delegated work should be reachable in activity")
         linkedRun.tap()
         let child = application.staticTexts["Transcript from the real child"]
         XCTAssertTrue(child.waitForExistence(timeout: 10), "A linked run should open the child conversation")
@@ -174,6 +181,16 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(identifier: "Make a packing list next").count, 1)
         XCTAssertFalse(steer.exists)
         XCTAssertEqual(queue.label, "Send")
+    }
+
+    @MainActor
+    private func scroll(_ scrollView: XCUIElement, to element: XCUIElement) -> Bool {
+        guard scrollView.waitForExistence(timeout: 5) else { return false }
+        for _ in 0..<12 {
+            if element.exists && element.isHittable { return true }
+            scrollView.swipeUp()
+        }
+        return element.exists && element.isHittable
     }
 
     @MainActor

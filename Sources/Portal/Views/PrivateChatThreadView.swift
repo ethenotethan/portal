@@ -68,7 +68,7 @@ internal struct PrivateChatThreadView: View {
                let activity = chat.privateThreadActivity(expectedKey: key) {
                 Divider()
                 activityPane(messages: activity.messages, tools: activity.tools, live: activity.live)
-                    .frame(maxHeight: 200)
+                    .frame(height: 320)
                     .background(Theme.surface.opacity(0.45))
             }
             Divider()
@@ -125,7 +125,7 @@ internal struct PrivateChatThreadView: View {
     private func activityPane(messages: [ChatMessage], tools: [ToolCallRecord], live: Bool) -> some View {
         let completed = messages.filter { !$0.toolCalls.isEmpty || !$0.attachedRuns.isEmpty }
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
                 Label(live ? "Session is running" : "Recorded session activity",
                       systemImage: live ? "waveform.path" : "clock.arrow.circlepath")
                     .font(.subheadline.bold())
