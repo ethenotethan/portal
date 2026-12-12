@@ -421,7 +421,7 @@ internal struct ContentView: View {
     }
 
     private var homeHeader: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: homeHeaderSpacing) {
             Button {
                 showProfile = true
             } label: {
@@ -465,9 +465,26 @@ internal struct ContentView: View {
         #if os(iOS)
         .labelStyle(.iconOnly)
         #endif
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, homeHeaderTrailingPadding)
         .frame(minHeight: 52)
         .background(Theme.background)
+    }
+
+    private var homeHeaderTrailingPadding: CGFloat {
+        #if os(iOS)
+        40
+        #else
+        14
+        #endif
+    }
+
+    private var homeHeaderSpacing: CGFloat {
+        #if os(iOS)
+        6
+        #else
+        10
+        #endif
     }
 
     private var profileSheet: some View {
@@ -654,7 +671,10 @@ internal struct ContentView: View {
             Divider()
             Button("Connection Debug", systemImage: "wave.3.right.circle") { showGatewayDebugSheet = true }
         } label: {
-            Label("More", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+            Label("More", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .accessibilityIdentifier("portalMoreButton")
     }

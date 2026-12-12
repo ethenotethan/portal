@@ -1332,7 +1332,8 @@ internal struct AttachedRunCards: View {
                     .padding(8)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).accessibilityIdentifier("portalAttachedRun.\(run.id)")
+                .accessibilityLabel(Text(verbatim: run.title))
                 .accessibilityHint(childID != nil && openChildSession != nil
                                    ? "Opens the child conversation" : "Opens attached run details")
             }
