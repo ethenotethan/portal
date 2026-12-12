@@ -68,7 +68,7 @@ internal struct PrivateChatThreadView: View {
                let activity = chat.privateThreadActivity(expectedKey: key) {
                 Divider()
                 activityPane(messages: activity.messages, tools: activity.tools, live: activity.live)
-                    .frame(maxHeight: 200)
+                    .frame(height: 320)
                     .background(Theme.surface.opacity(0.45))
             }
             Divider()
@@ -125,7 +125,7 @@ internal struct PrivateChatThreadView: View {
     private func activityPane(messages: [ChatMessage], tools: [ToolCallRecord], live: Bool) -> some View {
         let completed = messages.filter { !$0.toolCalls.isEmpty || !$0.attachedRuns.isEmpty }
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
                 Label(live ? "Session is running" : "Recorded session activity",
                       systemImage: live ? "waveform.path" : "clock.arrow.circlepath")
                     .font(.subheadline.bold())
@@ -133,24 +133,25 @@ internal struct PrivateChatThreadView: View {
                     Text(live ? "No tools have run yet." : "No tools or delegated work were recorded.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                if !tools.isEmpty {
-                    ToolTrailView(tools: tools, reasoning: nil, reasoningTokens: nil,
-                                  toolTokens: nil, isStreaming: live)
-                }
-                ForEach(completed.reversed()) { message in
+                ForEach(completed.filter { !$0.attachedRuns.isEmpty }.reversed()) { message in
                     VStack(alignment: .leading, spacing: 8) {
-                        if !message.toolCalls.isEmpty {
-                            ToolTrailView(tools: message.toolCalls, reasoning: nil, reasoningTokens: nil,
-                                          toolTokens: nil, isStreaming: false)
-                        }
-                        if !message.attachedRuns.isEmpty {
-                            Text("Delegated work").font(.caption.bold()).foregroundStyle(.secondary)
-                            AttachedRunCards(message: message, chat: chat)
-                        }
+                        Text("Delegated work").font(.caption.bold()).foregroundStyle(.secondary)
+                        AttachedRunCards(message: message, chat: chat)
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
+                }
+                if !tools.isEmpty {
+                    ToolTrailView(tools: tools, reasoning: nil, reasoningTokens: nil,
+                                  toolTokens: nil, isStreaming: live)
+                }
+                ForEach(completed.filter { !$0.toolCalls.isEmpty }.reversed()) { message in
+                    ToolTrailView(tools: message.toolCalls, reasoning: nil, reasoningTokens: nil,
+                                  toolTokens: nil, isStreaming: false)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
             .padding(16)
