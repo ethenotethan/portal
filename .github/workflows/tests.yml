@@ -141,6 +141,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$HERMES_HOME/logs"
           cat > "$HERMES_HOME/config.yaml" <<'YAML'
+          _config_version: 12
           model:
             provider: openai
             model: gpt-4o-mini
