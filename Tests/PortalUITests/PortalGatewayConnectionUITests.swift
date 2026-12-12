@@ -8,9 +8,9 @@ final class PortalGatewayConnectionUITests: XCTestCase {
         let app = launchConfiguredApp()
         dismissNotificationPromptIfNeeded()
 
-        let connected = waitForSessionsUI(in: app)
+        let connected = waitForConnectedChatHome(in: app)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = connected ? "local-hermes-sessions" : "local-hermes-connect-failed"
+        screenshot.name = connected ? "local-hermes-chat-home" : "local-hermes-connect-failed"
         screenshot.lifetime = .keepAlways
         add(screenshot)
 
@@ -21,7 +21,7 @@ final class PortalGatewayConnectionUITests: XCTestCase {
             add(debugAttachment)
         }
 
-        XCTAssertTrue(connected, "Sessions UI should appear after connecting to local Hermes gateway")
+        XCTAssertTrue(connected, "Chat home should report a connected local Hermes gateway")
     }
 
     @MainActor
@@ -30,7 +30,10 @@ final class PortalGatewayConnectionUITests: XCTestCase {
 
         let app = launchConfiguredApp()
         dismissNotificationPromptIfNeeded()
-        XCTAssertTrue(waitForSessionsUI(in: app), "Sessions UI should appear after connecting to local Hermes gateway")
+        XCTAssertTrue(waitForConnectedChatHome(in: app), "Chat home should report a connected local Hermes gateway")
+
+        app.buttons["portalHistoryButton"].tap()
+        XCTAssertTrue(app.buttons["newSessionButton"].waitForExistence(timeout: 5), "History should expose New Session")
 
         let firstBackCount = createSessionAndReturnBackButtonCount(in: app)
         let firstScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -39,8 +42,13 @@ final class PortalGatewayConnectionUITests: XCTestCase {
         add(firstScreenshot)
         XCTAssertEqual(firstBackCount, 1, "New Session should push exactly one chat destination")
 
-        navigateBackToSessions(in: app)
-        XCTAssertTrue(app.staticTexts["Sessions"].waitForExistence(timeout: 5), "Should return to Sessions after one Back tap")
+        navigateBackToChatHome(in: app)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["portalFirstMessage"].firstMatch.waitForExistence(timeout: 5),
+            "Should return to chat home after one Back tap"
+        )
+        app.buttons["portalHistoryButton"].tap()
+        XCTAssertTrue(app.buttons["newSessionButton"].waitForExistence(timeout: 5), "History should expose New Session")
 
         let secondBackCount = createSessionAndReturnBackButtonCount(in: app)
         let secondScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -69,15 +77,24 @@ final class PortalGatewayConnectionUITests: XCTestCase {
     }
 
     @MainActor
-    private func waitForSessionsUI(in app: XCUIApplication) -> Bool {
-        let sessions = app.staticTexts["Sessions"]
-        if !sessions.waitForExistence(timeout: 3) {
+    private func waitForConnectedChatHome(in app: XCUIApplication) -> Bool {
+        let composer = app.descendants(matching: .any)["portalFirstMessage"].firstMatch
+        if !composer.waitForExistence(timeout: 3) {
             let connectButton = app.buttons["connectButton"]
             if connectButton.waitForExistence(timeout: 10) {
                 connectButton.tap()
             }
         }
-        return sessions.waitForExistence(timeout: 25)
+        guard composer.waitForExistence(timeout: 25) else { return false }
+
+        let profile = app.buttons["portalProfileButton"]
+        guard profile.waitForExistence(timeout: 5) else { return false }
+        profile.tap()
+        let connected = app.staticTexts["Connected"].waitForExistence(timeout: 15)
+        if app.buttons["Done"].exists {
+            app.buttons["Done"].tap()
+        }
+        return connected
     }
 
     @MainActor
@@ -114,7 +131,7 @@ final class PortalGatewayConnectionUITests: XCTestCase {
     }
 
     @MainActor
-    private func navigateBackToSessions(in app: XCUIApplication) {
+    private func navigateBackToChatHome(in app: XCUIApplication) {
         let sessionsBackButton = app.navigationBars.buttons["Sessions"].firstMatch
         if sessionsBackButton.waitForExistence(timeout: 3) {
             sessionsBackButton.tap()
