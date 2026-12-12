@@ -1624,11 +1624,18 @@ client.eventStream
             // work that blocks the run loop when done inline on @MainActor.
             let rawMessages = result.messages
             let hasLocal = ChatHistoryStore.shared.hasLocalMessages(forSession: key)
-            let localMessages = hasLocal ? await loadResumeLocalHistory(for: key) : nil
+            let persistedMessages = hasLocal ? await loadResumeLocalHistory(for: key) : nil
             guard generation == sessionSwitchGeneration else {
                 log.info("ignoring resume for \(key) superseded while loading local history")
                 return false
             }
+            // The in-memory state is newer than deferred disk persistence. In
+            // particular, attached runs can arrive immediately before a user
+            // opens the thread and triggers this resume. Prefer that snapshot
+            // so the gateway's text-only history cannot erase turn metadata.
+            let localMessages = cachedBeforeResume?.messages.isEmpty == false
+                ? cachedBeforeResume?.messages
+                : persistedMessages
             let parsedMessages: [ChatMessage] = await Task.detached(priority: .userInitiated) {
                 var parsed = Self.parseHistoryMessages(rawMessages)
                 if !parsed.isEmpty, let local = localMessages {
