@@ -105,13 +105,13 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(application.descendants(matching: .any)["portalThreadReply"].firstMatch.exists)
 
         let activityPane = application.scrollViews["portalThreadSessionActivityPane"]
-        let unlinkedRun = application.descendants(matching: .any)["portalAttachedRun.unlinked-worker"]
+        let unlinkedRun = attachedRun(titled: "Unlinked fixture run", in: application)
         XCTAssertTrue(scroll(activityPane, to: unlinkedRun), "Unlinked delegated work should be reachable in activity")
         unlinkedRun.tap()
         XCTAssertTrue(application.staticTexts["Unlinked fixture result"].waitForExistence(timeout: 5))
         application.buttons["Done"].tap()
 
-        let linkedRun = application.descendants(matching: .any)["portalAttachedRun.linked-worker"]
+        let linkedRun = attachedRun(titled: "Linked fixture run", in: application)
         XCTAssertTrue(scroll(activityPane, to: linkedRun), "Linked delegated work should be reachable in activity")
         linkedRun.tap()
         let child = application.staticTexts["Transcript from the real child"]
@@ -182,6 +182,13 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(identifier: "Make a packing list next").count, 1)
         XCTAssertFalse(steer.exists)
         XCTAssertEqual(queue.label, "Send")
+    }
+
+    @MainActor
+    private func attachedRun(titled title: String, in application: XCUIApplication) -> XCUIElement {
+        application.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", title))
+            .firstMatch
     }
 
     @MainActor
