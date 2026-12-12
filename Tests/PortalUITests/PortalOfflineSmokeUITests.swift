@@ -105,13 +105,13 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(application.descendants(matching: .any)["portalThreadReply"].firstMatch.exists)
 
         let activityPane = application.scrollViews["portalThreadSessionActivityPane"]
-        let unlinkedRun = application.buttons["Unlinked fixture run"]
+        let unlinkedRun = application.buttons["portalAttachedRun.unlinked-worker"]
         XCTAssertTrue(scroll(activityPane, to: unlinkedRun), "Unlinked delegated work should be reachable in activity")
         unlinkedRun.tap()
         XCTAssertTrue(application.staticTexts["Unlinked fixture result"].waitForExistence(timeout: 5))
         application.buttons["Done"].tap()
 
-        let linkedRun = application.buttons["Linked fixture run"]
+        let linkedRun = application.buttons["portalAttachedRun.linked-worker"]
         XCTAssertTrue(scroll(activityPane, to: linkedRun), "Linked delegated work should be reachable in activity")
         linkedRun.tap()
         let child = application.staticTexts["Transcript from the real child"]

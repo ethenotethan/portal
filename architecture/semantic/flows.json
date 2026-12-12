@@ -1341,7 +1341,7 @@
       ],
       "summary": "When the agent pauses with a question, ClarifyBanner shows it with either a free-text field or choice chips. The chosen answer, or an empty string for Skip, goes out as a clarify RPC through GatewayClient to the gateway, and the agent resumes with events arriving on eventStream.",
       "title": "Answer or skip an agent question mid-turn",
-      "trigger": "trigger-0b3ee4a7e721"
+      "trigger": "trigger-d06194e1ebbf"
     },
     {
       "cited_hash": "6cf52ff4f3eabe61bb3c5ac125a444631bac62cee8dc0dfad6df9887f8ba0299",
@@ -1681,7 +1681,7 @@
       ],
       "summary": "The composer refuses an empty or already-streaming send, then ChatViewModel issues a prompt RPC through GatewayClient over the WebSocket. Agent output returns as GatewayEvent values on eventStream, which the hub folds into the transcript, saves to ChatHistoryStore, and mirrors into SpawnTreeStore and run history.",
       "title": "Send a prompt from an execution transcript",
-      "trigger": "trigger-1405c374a2c1"
+      "trigger": "trigger-65efb68aed6c"
     },
     {
       "cited_hash": "8ead6ebb4d772a2d64129f864d2db401681e4a83beaa8527f1bbb6c02ddc159b",
@@ -2027,7 +2027,7 @@
       ],
       "summary": "Tapping the mic puts the chat into conversation mode. VoiceConversationCard shows the phase orb and live caption, audio is sent through the voice RPC namespace for transcription, the reply is spoken by TTSService on the system synthesizer, and the avatar state tracks the phase until End is pressed.",
       "title": "Hold a voice conversation turn",
-      "trigger": "trigger-f14e5a321e25"
+      "trigger": "trigger-c4a700e3ee28"
     },
     {
       "cited_hash": "0f69e2048efea00a62ba1669031130dd9f96eac1992e40a030d22e3d9ba3a918",
