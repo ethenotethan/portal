@@ -468,6 +468,8 @@ private struct GatewayDetailPane: View {
     @EnvironmentObject private var settings: SettingsViewModel
     @EnvironmentObject private var capabilitiesStore: GatewayCapabilitiesStore
     @EnvironmentObject private var gatewayClientWrapper: GatewayClientWrapper
+    @State private var removalInProgress = false
+    @State private var showRemovalError = false
 
     @State private var editingGateway: SavedGateway?
     @State private var showCFAuth = false
@@ -510,13 +512,22 @@ private struct GatewayDetailPane: View {
                 .help("Edit name, URL, or API key")
 
                 Button(role: .destructive) {
-                    settings.removeGateway(gateway)
+                    removalInProgress = true
+                    Task {
+                        showRemovalError = !(await settings.removeGateway(gateway, using: gatewayClientWrapper))
+                        removalInProgress = false
+                    }
                 } label: {
                     Image(systemName: "trash")
                 }
                 .buttonStyle(.borderless)
-                .disabled(settings.savedGateways.count <= 1)
+                .disabled(settings.savedGateways.count <= 1 || removalInProgress)
                 .help("Remove this harness")
+                .alert("Harness not removed", isPresented: $showRemovalError) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Private alerts could not be revoked. Make this harness active, reconnect to its original address, and try again.")
+                }
             }
 
             Divider()
@@ -1251,40 +1262,44 @@ internal struct APNsStatusRow: View {
     @ObservedObject private var push = PushRegistrationService.shared
 
     private enum PushState {
-        case active
+        case registered
         case gatewayUnconfigured
+        case notRegistered
         case noDeviceToken
 
         var icon: String {
             switch self {
-            case .active: return "checkmark.circle.fill"
-            case .gatewayUnconfigured: return "exclamationmark.circle"
+            case .registered: return "checkmark.circle.fill"
+            case .gatewayUnconfigured, .notRegistered: return "exclamationmark.circle"
             case .noDeviceToken: return "bell.slash"
             }
         }
 
         var color: Color {
             switch self {
-            case .active: return Theme.success
-            case .gatewayUnconfigured: return Theme.warning
+            case .registered: return Theme.success
+            case .gatewayUnconfigured, .notRegistered: return Theme.warning
             case .noDeviceToken: return Theme.secondary
             }
         }
 
         var label: String {
             switch self {
-            case .active: return "Remote push active"
-            case .gatewayUnconfigured: return "Remote push: harness not configured"
+            case .registered: return "Private push device registered"
+            case .gatewayUnconfigured: return "Private push: APNs not configured"
+            case .notRegistered: return "Private push device not registered"
             case .noDeviceToken: return "Remote push off (no device token)"
             }
         }
 
         var detail: String {
             switch self {
-            case .active:
-                return "Approvals, turn completions, and cron results are pushed via APNs even when the app is closed."
+            case .registered:
+                return "The harness reports APNs credentials. Registration doesn't confirm alert delivery."
             case .gatewayUnconfigured:
                 return "This device registered its token, but the harness has no APNs credentials (APNS_* env vars). See docs/apns-setup.md."
+            case .notRegistered:
+                return "Private push requires a connected owner gateway that supports scoped registration."
             case .noDeviceToken:
                 return "The OS hasn't granted a push token — expected without the push entitlement. "
                     + "Local notifications still work while the app runs. See docs/apns-setup.md."
@@ -1294,7 +1309,8 @@ internal struct APNsStatusRow: View {
 
     private var state: PushState {
         guard push.deviceTokenHex != nil else { return .noDeviceToken }
-        return push.gatewayAPNsConfigured == true ? .active : .gatewayUnconfigured
+        guard let configured = push.gatewayAPNsConfigured else { return .notRegistered }
+        return configured ? .registered : .gatewayUnconfigured
     }
 
     internal var body: some View {

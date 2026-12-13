@@ -94,6 +94,13 @@ final class GatewayClientWrapper: ObservableObject {
         self.client = GatewayClient()
     }
 
+    internal func isConnected(to settings: SettingsViewModel) -> Bool {
+        guard isConnected, case .connected = client.connectionState,
+              let url = settings.buildWebSocketURL() else { return false }
+        return currentSignature == ConnectionSignature(url: url.absoluteString, apiKey: settings.apiKey,
+                                                       cfCookieValue: settings.cfAuthCookie?.value)
+    }
+
     @discardableResult
     func connectIfNeeded(using settings: SettingsViewModel, force: Bool = false) async -> Bool {
         guard let wsURL = settings.buildWebSocketURL() else {

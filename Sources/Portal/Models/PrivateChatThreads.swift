@@ -1,14 +1,44 @@
 import Foundation
 
+internal struct PrivateChatModelChoice: Codable, Equatable {
+    internal let id: String
+    internal var provider: String?
+
+    internal func confirmationText(_ outcome: ModelSwitchOutcome) -> String {
+        outcome.confirmMessage.isEmpty
+            ? "Switching to \(AgentModel.displayName(for: id)) may be expensive. Continue?"
+            : outcome.confirmMessage
+    }
+}
+
 internal struct PrivateChatThreads: Codable {
     internal struct Root: Codable, Identifiable {
         internal let id: UUID
         internal let text: String
+        internal var sentAt: Date?
+        internal var model: PrivateChatModelChoice?
         internal var runtimeID: String?
         internal var stableID: String?
         internal var replyCount = 0
 
         internal var sessionKey: String? { stableID ?? runtimeID }
+
+        internal func status(pending: Bool, running: Bool, failed: Bool) -> Status {
+            if failed { return .needsAttention }
+            if running { return .working }
+            if pending { return .sending }
+            if replyCount > 0 { return .replied }
+            return sessionKey == nil ? .notSent : .noReply
+        }
+    }
+
+    internal enum Status: String {
+        case needsAttention = "Needs attention"
+        case working = "Working"
+        case sending = "Sending…"
+        case replied = "Replied"
+        case notSent = "Not sent"
+        case noReply = "No reply yet"
     }
 
     internal private(set) var roots: [Root] = []
@@ -19,10 +49,10 @@ internal struct PrivateChatThreads: Codable {
         return matches.count == 1 ? matches.first?.id : nil
     }
 
-    internal mutating func addRoot(_ draft: String) -> Root? {
+    internal mutating func addRoot(_ draft: String, model: PrivateChatModelChoice? = nil, now: Date = Date()) -> Root? {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
-        let root = Root(id: UUID(), text: text)
+        let root = Root(id: UUID(), text: text, sentAt: now, model: model)
         roots.append(root)
         return root
     }
@@ -88,6 +118,20 @@ internal struct PrivateChatThreadStore {
     internal var defaults: UserDefaults = .standard
 
     internal func load(for scope: ChatHomeScope) -> PrivateChatThreads {
+        #if DEBUG
+        let process = ProcessInfo.processInfo
+        if process.arguments.contains("--uitest"), process.environment["PORTAL_REMINDER_FIXTURE_ROOTS"] == "1",
+           process.environment["PORTAL_GATEWAY_URL"] == scope.address, URL(string: scope.address)?.host == "127.0.0.1" {
+            var fixture = PrivateChatThreads()
+            for key in ["a", "b"] {
+                if let root = fixture.addRoot("Synthetic commitment source " + key) {
+                    fixture.bindRuntime("fixture-runtime-" + key, to: root.id)
+                    fixture.resolveStableID("commitment-source-" + key, forRuntime: "fixture-runtime-" + key)
+                }
+            }
+            return fixture
+        }
+        #endif
         guard let data = defaults.data(forKey: scope.threadStorageKey) else { return PrivateChatThreads() }
         do {
             return try JSONDecoder().decode(PrivateChatThreads.self, from: data)

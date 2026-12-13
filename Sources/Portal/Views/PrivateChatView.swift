@@ -4,8 +4,13 @@ internal struct PrivateChatView: View {
     internal let persona: Persona
     internal let roots: [PrivateChatThreads.Root]
     internal let selected: UUID?
+    internal let reminderCounts: [UUID: Int]
     internal let open: (UUID) -> Void
     internal let send: () -> Void
+    internal let ownProfile: () -> Void
+    internal let status: (PrivateChatThreads.Root) -> PrivateChatThreads.Status
+    internal let catalog: ModelCatalog?
+    @Binding internal var model: PrivateChatModelChoice?
     @Binding internal var draft: String
 
     internal var body: some View {
@@ -36,16 +41,21 @@ internal struct PrivateChatView: View {
                     }
                 }
             }
-            PrivateChatComposer(prompt: "Message \(persona.name)…", identifier: "portalFirstMessage",
-                                draft: $draft, disabled: false, shortcutEnabled: selected == nil, send: send)
-                .padding(14)
+            VStack(alignment: .leading, spacing: 6) {
+                PrivateChatModelMenu(title: "New thread model", selection: model, catalog: catalog,
+                                     allowsDefault: true, select: { model = $0 })
+                    .accessibilityIdentifier("portalRootModel")
+                PrivateChatComposer(prompt: "Message \(persona.name)…", identifier: "portalFirstMessage",
+                                    draft: $draft, disabled: false, send: send)
+            }
+            .padding(14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func rootRow(_ root: PrivateChatThreads.Root) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("You").font(.subheadline.bold())
+            PrivateChatAuthor(sentAt: root.sentAt, timestampID: "portalRootTimestamp", profile: ownProfile)
             Text(verbatim: root.text).textSelection(.enabled)
             Button { open(root.id) } label: {
                 Label {
@@ -63,6 +73,13 @@ internal struct PrivateChatView: View {
             .foregroundStyle(Theme.accent)
             .accessibilityAddTraits(selected == root.id ? .isSelected : [])
             .accessibilityIdentifier("portalOpenThread")
+            Text(status(root).rawValue).font(.caption).foregroundStyle(.secondary)
+            if let count = reminderCounts[root.id], count > 0 {
+                Text(count == 1 ? "Needs attention · 1 reminder" : "Needs attention · \(count) reminders")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityIdentifier("portalRootReminderStatus")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(root.id)
@@ -74,17 +91,21 @@ internal struct PrivateChatComposer: View {
     internal let identifier: String
     @Binding internal var draft: String
     internal let disabled: Bool
-    internal var shortcutEnabled = true
     internal var queuesReply = false
     internal let send: () -> Void
 
+    private var canSend: Bool { !disabled && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     internal var body: some View {
         HStack(spacing: 10) {
-            TextField(prompt, text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...6)
+            editor
+                .onKeyPress(.return, phases: [.down, .repeat]) { press in
+                    guard press.modifiers.isEmpty else { return .ignored }
+                    if press.phase == .down, canSend { send() }
+                    return .handled
+                }
                 .accessibilityIdentifier(identifier)
-            sendButton
+            sendControl
         }
         .padding(.leading, 14)
         .padding(.vertical, 4)
@@ -92,12 +113,31 @@ internal struct PrivateChatComposer: View {
         .frame(maxWidth: 760)
     }
 
-    @ViewBuilder private var sendButton: some View {
-        if shortcutEnabled {
-            sendControl.keyboardShortcut(.return, modifiers: .command)
-        } else {
-            sendControl
-        }
+
+    @ViewBuilder private var editor: some View {
+        #if os(macOS)
+        // The multiline TextField's AppKit field editor consumes Shift–Return.
+        // TextEditor preserves native newline insertion at the caret.
+        TextEditor(text: $draft)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .frame(height: 48)
+            .overlay(alignment: .topLeading) {
+                if draft.isEmpty {
+                    Text(prompt)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityLabel(prompt)
+        #else
+        TextField(prompt, text: $draft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...6)
+        #endif
     }
 
     private var sendControl: some View {
@@ -113,7 +153,39 @@ internal struct PrivateChatComposer: View {
             }
         }
         .buttonStyle(.plain)
-        .disabled(disabled || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(!canSend)
         .accessibilityIdentifier(identifier + "Send")
+    }
+}
+
+internal struct PrivateChatAuthor: View {
+    internal let sentAt: Date?
+    internal let timestampID: String
+    internal let profile: () -> Void
+
+    internal var body: some View {
+        HStack(spacing: 8) {
+            Button(action: profile) {
+                Label("You", systemImage: "person.crop.circle").font(.subheadline.bold())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Your profile")
+            .accessibilityIdentifier("portalOwnProfile")
+            PrivateChatTimestamp(date: sentAt, identifier: timestampID)
+        }
+    }
+}
+
+internal struct PrivateChatTimestamp: View {
+    internal let date: Date?
+    internal let identifier: String
+
+    internal var body: some View {
+        if let date {
+            Text(date, format: .dateTime.month(.abbreviated).day().year().hour().minute())
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier(identifier)
+        }
     }
 }

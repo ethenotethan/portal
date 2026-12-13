@@ -17,6 +17,15 @@ struct GatewayCapabilities: Equatable, Sendable {
     var gatewayVersion: String?
     var agentVersion: String?
     var capabilityNames: Set<String>
+
+    var supportsCommitmentFollow: Bool {
+        ["commitments.follow.get", "commitments.follow.opt_in", "commitments.follow.revoke"]
+            .allSatisfy(capabilityNames.contains)
+    }
+
+    internal var supportsCommitmentPushMute: Bool {
+        ["commitments.push.get_mute", "commitments.push.set_mute"].allSatisfy(capabilityNames.contains)
+    }
     var hasImageInput: Bool
     var hasACPImagePrompts: Bool
     var source: Source

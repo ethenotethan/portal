@@ -228,6 +228,7 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
     // MARK: - Private State
 
     private var webSocketTask: URLSessionWebSocketTask?
+    internal private(set) var connectionInstanceID = UUID()
     private var urlSession: URLSession?
     private var receiveTask: Task<Void, Never>?
     private var requestIDCounter = 0
@@ -2152,11 +2153,18 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
     /// behind confirmation (`confirmRequired` — resend with `confirm: true`
     /// after the user agrees). Plain setConfig discards those fields.
     func switchModel(_ model: String, provider: String? = nil, sessionID: String, confirm: Bool = false) async throws -> ModelSwitchOutcome {
+        try await switchModel(model, provider: provider, sessionID: sessionID, confirm: confirm, sessionOnly: false)
+    }
+
+    func switchModel(_ model: String, provider: String?, sessionID: String, confirm: Bool,
+                     sessionOnly: Bool) async throws -> ModelSwitchOutcome {
         // A bare model ID resolves against the gateway's CURRENT provider —
         // picks from another provider's picker section must say which one.
         // The gateway's parse_model_flags handles "--provider <slug>" inside
         // the value (same syntax as the TUI's /model command).
-        let value = provider.map { "\(model) --provider \($0)" } ?? model
+        let target = provider.map { "\(model) --provider \($0)" } ?? model
+        // A session ID alone does not override the gateway's persist-by-default policy.
+        let value = sessionOnly ? "\(target) --session" : target
         var params: [String: AnyCodable] = [
             "key": AnyCodable("model"),
             "value": AnyCodable(value),
@@ -2783,6 +2791,7 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
         Task { @MainActor in
             guard session === self.urlSession else { return }
             onLog?("✓ WebSocket connected", false)
+            connectionInstanceID = UUID()
             connectionState = .connected
             reconnectAttempt = 0
             // The one place a budget grant is earned: the socket really opened,

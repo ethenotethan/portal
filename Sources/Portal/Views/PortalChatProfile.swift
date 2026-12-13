@@ -41,3 +41,25 @@ internal struct PortalChatProfile: View {
         .frame(idealWidth: 380)
     }
 }
+
+internal struct PortalOwnChatProfile: View {
+    @Environment(\.dismiss) private var dismiss
+
+    internal var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Your profile in Portal").font(.headline)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Label("You", systemImage: "person.crop.circle.fill").font(.title2.bold())
+            Text("This is how your messages appear in private chat.")
+                .foregroundStyle(.secondary)
+        }
+        .padding(24)
+        .frame(idealWidth: 360)
+        #if os(iOS)
+        .presentationDetents([.medium])
+        #endif
+    }
+}

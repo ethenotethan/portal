@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UserNotifications
 import os
@@ -10,12 +11,73 @@ import UIKit
 
 private let log = PortalLogger(category: "NotificationService")
 
+/// Navigation-only payload naming the receiving device's exact saved gateway
+/// scope without putting its address on the wire.
+internal struct PrivateThreadNotificationRoute: Equatable, Sendable {
+    internal static let payloadKey = "portal_route"
+    internal let gatewayScope: String
+    internal let sourceSessionID: String
+
+    internal static func scopeToken(gatewayID: UUID, address: String) -> String {
+        SHA256.hash(data: Data("portal-private-thread-v1\n\(gatewayID.uuidString)\n\(address)".utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    internal init?(payload: [AnyHashable: Any]) {
+        guard payload[Self.payloadKey] as? String == "private_thread_v1",
+              let gatewayScope = payload["gateway_scope"] as? String, gatewayScope.utf8.prefix(65).count == 64,
+              gatewayScope.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let source = payload["source_session_id"] as? String,
+              !source.isEmpty, source.utf8.prefix(257).count <= 256,
+              source.utf8.allSatisfy({ byte in
+                  (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
+                      || byte == 45 || byte == 95 || byte == 46 || byte == 58
+              }) else { return nil }
+        self.gatewayScope = gatewayScope
+        self.sourceSessionID = source
+    }
+}
+
+/// A tap can arrive before SwiftUI mounts. Hold only the latest validated
+/// intent, never write it to disk, and never replay it on later reconnects.
+internal struct PrivateThreadNotificationInbox {
+    private var pending: (route: PrivateThreadNotificationRoute, deadline: ContinuousClock.Instant)?
+
+    internal mutating func stage(_ route: PrivateThreadNotificationRoute, now: ContinuousClock.Instant) {
+        pending = (route, now + .seconds(30))
+    }
+
+    internal mutating func take(gateway: String?, ready: Bool, now: ContinuousClock.Instant)
+        -> PrivateThreadNotificationRoute? {
+        guard let pending else { return nil }
+        guard now < pending.deadline, gateway == nil || gateway == pending.route.gatewayScope else {
+            self.pending = nil
+            return nil
+        }
+        guard ready, gateway == pending.route.gatewayScope else { return nil }
+        self.pending = nil
+        return pending.route
+    }
+}
+
 /// Posts local notifications for gateway events that require user action.
 /// Fires when the app is backgrounded or the event is for a non-active session.
 /// Suppresses notifications for the session the user is currently viewing.
 @MainActor
 final class NotificationService: NSObject, ObservableObject {
     static let shared = NotificationService()
+
+    @Published internal private(set) var privateThreadTapID: UUID?
+    private var privateThreadInbox = PrivateThreadNotificationInbox()
+
+    internal func takePrivateThreadTap(gateway: String?, ready: Bool) -> PrivateThreadNotificationRoute? {
+        privateThreadInbox.take(gateway: gateway, ready: ready, now: ContinuousClock.now)
+    }
+
+    private func stagePrivateThreadTap(_ route: PrivateThreadNotificationRoute) {
+        privateThreadInbox.stage(route, now: ContinuousClock.now)
+        privateThreadTapID = UUID()
+    }
 
     /// Auto-detected: UNUserNotificationCenter throws NSInternalInconsistency
     /// ("bundleProxyForCurrentProcess is nil") in bundle-less test runners,
@@ -252,26 +314,28 @@ extension NotificationService: UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Handle notification tap — bring the app forward and route to the
-    /// relevant session via a registered URL scheme.
-    ///
-    /// On macOS, an in-process `NotificationCenter.post` is invisible if the
-    /// process is dead and unreliable if the app is already running but not
-    /// frontmost — macOS will not necessarily deliver a new process to the
-    /// prior instance, and the user sees a freshly-spawned copy. Routing
-    /// through the `hermesnative://` URL scheme guarantees Launch Services
-    /// hands the URL to the existing app process (or launches one and
-    /// delivers the URL on first run), so the user lands in the right session.
+    /// The system has already launched/reused the app. Route in-process;
+    /// opening our own URL through the OS can spawn a duplicate on macOS.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
+        didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let userInfo = response.notification.request.content.userInfo
+        if userInfo[PrivateThreadNotificationRoute.payloadKey] != nil {
+            // A malformed or unknown versioned payload must not fall back to
+            // legacy session/URL handling, even if it carries those fields.
+            guard let route = PrivateThreadNotificationRoute(payload: userInfo) else { return }
+            await MainActor.run {
+                self.stagePrivateThreadTap(route)
+                Self.activateAppForUserInteraction()
+            }
+            return
+        }
         let sessionID = userInfo["session_id"] as? String
         let urlString = userInfo["url"] as? String
 
-        Task { @MainActor in
+        await MainActor.run {
             Self.activateAppForUserInteraction()
 
             // This delegate already runs inside the live app process (the
@@ -297,7 +361,6 @@ extension NotificationService: UNUserNotificationCenterDelegate {
                 )
             }
         }
-        completionHandler()
     }
 
     /// Bring the app to the foreground. macOS will not auto-activate on a

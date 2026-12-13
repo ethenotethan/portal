@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 import uuid
 
 from websockets.asyncio.server import serve
@@ -168,6 +169,74 @@ class BusyThreadFixture(ChatFixture):
                 ("prompt.submit", self.runtime, self.follow_up, True)]
 
 
+class PrivateUXFixture:
+    """Interactive, in-memory fixture for the native Mac recording route."""
+    models = ("fixture-fast", "fixture-deliberate")
+
+    def __init__(self):
+        self.sessions = {}
+        self.tasks = set()
+
+    async def finish(self, ws, runtime, session):
+        await asyncio.sleep(8)
+        text = "Here are two ideas: take a morning ferry, then spend the afternoon at a waterfront café."
+        session["messages"].append({"role": "assistant", "text": text, "timestamp": time.time()})
+        session["running"] = False
+        try:
+            await ws.send(json.dumps({"jsonrpc": "2.0", "method": "event", "params": {
+                "type": "message.complete", "session_id": runtime, "payload": {"text": text, "status": "complete"}}}))
+        except ConnectionClosed:
+            pass
+
+    async def handle(self, ws):
+        async for raw in ws:
+            request = json.loads(raw)
+            if not isinstance(request.get("id"), int):
+                continue
+            method, params = request.get("method"), request.get("params", {})
+            sid = params.get("session_id")
+            runtime = next((r for r, s in self.sessions.items() if r == sid or s["key"] == sid), None)
+            session = self.sessions.get(runtime)
+            response = {"jsonrpc": "2.0", "id": request["id"], "result": {}}
+            start = False
+            if method == "session.create":
+                runtime = uuid.uuid4().hex[:12]
+                key = "20260101_000000_" + uuid.uuid4().hex[:8]
+                self.sessions[runtime] = {"key": key, "messages": [], "running": False, "model": self.models[0]}
+                response["result"] = {"session_id": runtime, "session_key": key}
+            elif method == "session.list":
+                response["result"] = {"sessions": []}
+            elif method == "model.options":
+                response["result"] = {"model": session["model"] if session else self.models[0], "provider": "fixture",
+                                      "providers": [{"slug": "fixture", "name": "Local Fixture", "is_current": True,
+                                                     "models": self.models}]}
+            elif method == "config.set" and params.get("key") == "model":
+                flags = params.get("value", "").split()
+                model = flags[0] if flags else ""
+                if session is not None and model in self.models and flags[1:] == ["--provider", "fixture", "--session"]:
+                    session["model"] = model
+                    response["result"] = {"value": model}
+                    print(f"model {runtime}: {model}", flush=True)
+                else:
+                    del response["result"]
+                    response["error"] = {"code": -32602, "message": "Expected a fixture model and explicit session scope"}
+            elif session is not None and method in ("session.resume", "session.history", "session.title"):
+                response["result"] = {"session_id": runtime, "session_key": session["key"], "title": "Private UX fixture",
+                                      "messages": session["messages"], "running": session["running"]}
+                if session["running"]:
+                    response["result"]["inflight"] = {"streaming": True, "assistant": ""}
+            elif session is not None and method == "prompt.submit" and not session["running"]:
+                text = params.get("text", "")
+                session["messages"].append({"role": "user", "text": text, "timestamp": time.time()})
+                session["running"] = start = True
+                print(f"prompt {runtime} on {session['model']}: {text!r}", flush=True)
+            await ws.send(json.dumps(response))
+            if start:
+                task = asyncio.create_task(self.finish(ws, runtime, session))
+                self.tasks.add(task)
+                task.add_done_callback(self.tasks.discard)
+
+
 def require_upgrade(_connection, request):
     if request.headers.get("Upgrade", "").lower() != "websocket":
         return Response(404, "Not Found", Headers(), b"")
@@ -176,10 +245,19 @@ def require_upgrade(_connection, request):
 
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("simulator_udid")
+    parser.add_argument("simulator_udid", nargs="?")
+    parser.add_argument("--serve-private-ux", action="store_true", help="Serve the interactive loopback-only fixture")
     parser.add_argument("--derived-data", type=Path)
     parser.add_argument("--busy-only", action="store_true", help="Run the mid-turn steer/queue scenario")
     args = parser.parse_args()
+    if args.serve_private_ux:
+        async with serve(PrivateUXFixture().handle, "127.0.0.1", 0, process_request=require_upgrade) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            print(f"ws://127.0.0.1:{port}/v1/ws", flush=True)
+            await asyncio.Future()
+        return
+    if not args.simulator_udid:
+        parser.error("simulator_udid is required unless --serve-private-ux is used")
     fixture = BusyThreadFixture() if args.busy_only else ChatFixture()
     output = Path(tempfile.mkdtemp(prefix="portal-chat-home-"))
     async with serve(fixture.handle, "127.0.0.1", 0, process_request=require_upgrade) as server:

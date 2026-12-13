@@ -3,6 +3,9 @@ import SwiftUI
 internal struct PrivateChatThreadView: View {
     @EnvironmentObject private var chat: ChatViewModel
     @State private var showsActivity = false
+    @State private var switchingModel = false
+    @State private var modelNotice: String?
+    @State private var modelConfirmation: ModelSwitchConfirmation?
     internal let root: PrivateChatThreads.Root
     internal let persona: Persona
     internal let ready: Bool
@@ -12,9 +15,12 @@ internal struct PrivateChatThreadView: View {
     internal let busyReplyNotice: String?
     internal let sendingBusyReply: Bool
     internal let commitment: PromptCommitment?
+    internal let followControl: CommitmentFollowControl?
+    internal let commitmentUpdates: [CommitmentThreadReply]
     @Binding internal var draft: String
     internal let close: () -> Void
     internal let profile: () -> Void
+    internal let ownProfile: () -> Void
     internal let retry: () -> Void
     internal let send: () -> Void
     internal let sendBusy: (PrivateThreadBusyAction) -> Void
@@ -54,14 +60,17 @@ internal struct PrivateChatThreadView: View {
                     Label(commitment.status.label, systemImage: "flag.fill")
                         .font(.caption.bold()).foregroundStyle(Theme.accent)
                     Text(commitment.desiredResult).font(.subheadline.bold())
+                        .accessibilityIdentifier("portalThreadCommitment")
                     Text(commitment.nextAction).font(.caption).foregroundStyle(.secondary)
+                    if let followControl {
+                        followControl.id(followControl.identity)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
                 .padding(.horizontal, 14)
                 .padding(.top, 10)
-                .accessibilityIdentifier("portalThreadCommitment")
             }
             transcript
             if showsActivity, ready, let key = root.sessionKey,
@@ -92,10 +101,15 @@ internal struct PrivateChatThreadView: View {
             composer
         }
         .background(Theme.background)
+        .task(id: ready && connected ? chat.currentSessionID : nil) {
+            if ready && connected { await chat.refreshModelCatalog() }
+        }
     }
 
     private var composer: some View {
         VStack(spacing: 8) {
+            if ready, let key = root.sessionKey { modelPicker(key: key) }
+            if let modelNotice { Text(modelNotice).font(.caption).foregroundStyle(.secondary) }
             if running {
                 HStack {
                     Button("Stop response", systemImage: "stop.circle") { Task { await chat.interrupt() } }
@@ -115,11 +129,53 @@ internal struct PrivateChatThreadView: View {
                     .accessibilityIdentifier("portalThreadBusyReceipt")
             }
             PrivateChatComposer(prompt: "Reply to \(persona.name)…", identifier: "portalThreadReply",
-                                draft: $draft, disabled: !ready || !connected || waiting || sendingBusyReply ||
+                                draft: $draft, disabled: !ready || !connected || waiting || sendingBusyReply || switchingModel ||
                                     (running && !canUseBusyActions), queuesReply: canUseBusyActions,
                                 send: canUseBusyActions ? { sendBusy(.queue) } : send)
         }
         .padding(14)
+    }
+
+    private func modelPicker(key: String) -> some View {
+        let model = chat.currentModel
+        let provider = chat.modelCatalog.flatMap { AgentModel.normalize($0.currentModel) == AgentModel.normalize(model)
+            ? $0.currentProvider : nil }
+        return PrivateChatModelMenu(title: "Thread model",
+                                    selection: model.isEmpty ? nil : PrivateChatModelChoice(id: model, provider: provider),
+                                    catalog: chat.modelCatalog) { choice in
+            if let choice { changeModel(choice, key: key, confirmed: false) }
+        }
+        .disabled(!connected || running || waiting || switchingModel)
+        .accessibilityIdentifier("portalThreadModel")
+        .alert("Change thread model?", isPresented: Binding(
+            get: { modelConfirmation != nil }, set: { if !$0 { modelConfirmation = nil } }
+        ), presenting: modelConfirmation) { confirmation in
+            Button("Switch Model") {
+                changeModel(PrivateChatModelChoice(id: confirmation.model, provider: confirmation.provider),
+                            key: key, confirmed: true)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in Text(confirmation.message) }
+    }
+
+    private func changeModel(_ choice: PrivateChatModelChoice, key: String, confirmed: Bool) {
+        guard !switchingModel else { return }
+        switchingModel = true
+        modelNotice = nil
+        Task {
+            defer { switchingModel = false }
+            do {
+                let outcome = try await chat.switchPrivateThreadModel(choice, expectedKey: key, confirmed: confirmed)
+                if outcome.confirmRequired {
+                    modelConfirmation = ModelSwitchConfirmation(model: choice.id, message: choice.confirmationText(outcome),
+                                                               provider: choice.provider)
+                } else if !outcome.warning.isEmpty {
+                    modelNotice = outcome.warning
+                }
+            } catch {
+                modelNotice = "Couldn’t switch this thread’s model."
+            }
+        }
     }
 
     private func activityPane(messages: [ChatMessage], tools: [ToolCallRecord], live: Bool) -> some View {
@@ -162,24 +218,29 @@ internal struct PrivateChatThreadView: View {
     private var transcript: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                userRow(root.text)
+                userRow(root.text, sentAt: root.sentAt, timestampID: "portalRootTimestamp")
                 Divider()
                 ForEach(replies) { message in
                     if message.role == .user {
-                        userRow(message.content)
+                        userRow(message.content, sentAt: message.sentAt, timestampID: "portalFollowUpTimestamp")
                     } else if PrivateThreadRichReply.Presentation(message: message).isVisible {
                         VStack(alignment: .leading, spacing: 7) {
-                            Button(action: profile) {
-                                HStack(spacing: 8) {
-                                    persona.bubbleAvatar(size: 26).accessibilityHidden(true)
-                                    Text(persona.name).font(.subheadline.bold())
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(persona.name) Profile")
-                            .accessibilityIdentifier("portalThreadProfile")
+                            assistantAuthor(sentAt: message.sentAt, timestampID: "portalReplyTimestamp")
                             PrivateThreadRichReply(message: message)
                         }
+                    }
+                }
+                ForEach(commitmentUpdates) { update in
+                    VStack(alignment: .leading, spacing: 7) {
+                        assistantAuthor(sentAt: Date(timeIntervalSince1970: update.createdAt),
+                                        timestampID: update.isReminder ? "portalReminderTimestamp" : "portalProgressTimestamp")
+                        Text(update.isReminder ? "Needs Attention" : "Progress Update")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(update.isReminder ? Theme.accent : Color.secondary)
+                            .accessibilityIdentifier(update.isReminder ? "portalThreadAttentionLabel" : "portalThreadProgressLabel")
+                        Text(verbatim: update.text)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier(update.isReminder ? "portalThreadReminder" : "portalThreadProgress")
                     }
                 }
             }
@@ -189,10 +250,158 @@ internal struct PrivateChatThreadView: View {
         .defaultScrollAnchor(.bottom)
     }
 
-    private func userRow(_ text: String) -> some View {
+    private func assistantAuthor(sentAt: Date?, timestampID: String) -> some View {
+        HStack(spacing: 8) {
+            Button(action: profile) {
+                HStack(spacing: 8) {
+                    persona.bubbleAvatar(size: 26).accessibilityHidden(true)
+                    Text(persona.name).font(.subheadline.bold())
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(persona.name) Profile")
+            .accessibilityIdentifier("portalThreadProfile")
+            PrivateChatTimestamp(date: sentAt, identifier: timestampID)
+        }
+    }
+
+    private func userRow(_ text: String, sentAt: Date?, timestampID: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("You").font(.subheadline.bold())
+            PrivateChatAuthor(sentAt: sentAt, timestampID: timestampID, profile: ownProfile)
             Text(verbatim: text).textSelection(.enabled)
+        }
+    }
+}
+
+internal struct CommitmentFollowControl: View {
+    private enum MuteState {
+        case unknown, confirmed(Bool), failed(String)
+    }
+
+    let item: PromptCommitment
+    let client: GatewayClient
+    let isCurrent: () -> Bool
+    let identity: [String]
+    @State private var decision: CommitmentFollowDecision?
+    @State private var busy = false
+    @State private var notice: String?
+    @State private var supportsMute = false
+    @State private var muteState = MuteState.unknown
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let decision {
+                Button(decision.enabled ? "Unfollow" : "Follow this Commitment",
+                       systemImage: decision.enabled ? "person.badge.minus" : "person.badge.plus") {
+                    guard !busy, isCurrent() else { return }
+                    busy = true
+                    Task { await change(decision) }
+                }
+                .disabled(busy)
+                .accessibilityIdentifier("portalCommitmentFollow")
+                if decision.enabled && supportsMute {
+                    muteControl
+                }
+            } else if let notice {
+                Text(notice).foregroundStyle(.secondary)
+                Button("Refresh follow status") {
+                    guard !busy, isCurrent() else { return }
+                    busy = true
+                    Task { await refresh() }
+                }
+                .disabled(busy)
+            }
+        }
+        .font(.caption)
+        .task {
+            busy = true
+            await refresh()
+        }
+    }
+
+    @ViewBuilder private var muteControl: some View {
+        if case .confirmed(let muted) = muteState {
+            Button(muted ? "Unmute alerts" : "Mute alerts", systemImage: muted ? "bell.slash" : "bell") {
+                guard !busy, isCurrent() else { return }
+                busy = true
+                Task { await changeMute(to: !muted) }
+            }
+            .accessibilityHint("Changes notifications only. Updates still appear in this thread.")
+            .accessibilityIdentifier("portalCommitmentMute")
+            .disabled(busy)
+        } else if case .failed(let message) = muteState {
+            Text(message).foregroundStyle(.secondary)
+            Button("Refresh alert setting") {
+                guard !busy, isCurrent() else { return }
+                busy = true
+                Task {
+                    defer { busy = false }
+                    await refreshMute()
+                }
+            }
+            .disabled(busy)
+        }
+    }
+
+    private func refresh() async {
+        defer { busy = false }
+        guard isCurrent(), !Task.isCancelled else { return }
+        let capabilities = await client.capabilities()
+        guard isCurrent(), !Task.isCancelled else { return }
+        supportsMute = capabilities.supportsCommitmentPushMute
+        guard capabilities.supportsCommitmentFollow else {
+            if case .fallback = capabilities.source { notice = "Couldn’t check follow status." }
+            return
+        }
+        do {
+            let current = try await client.commitmentFollow(item)
+            guard isCurrent(), !Task.isCancelled else { return }
+            decision = current
+            notice = nil
+            if current?.enabled == true, supportsMute { await refreshMute() }
+        } catch {
+            guard isCurrent(), !Task.isCancelled else { return }
+            notice = "Couldn’t check follow status."
+        }
+    }
+
+    private func change(_ previous: CommitmentFollowDecision) async {
+        defer { busy = false }
+        guard isCurrent() else { return }
+        do {
+            let current = try await client.setCommitmentFollow(item, enabled: !previous.enabled, from: previous)
+            guard isCurrent() else { return }
+            decision = current
+            muteState = .unknown
+            if current.enabled, supportsMute { await refreshMute() }
+        } catch {
+            guard isCurrent() else { return }
+            decision = nil
+            notice = "Couldn’t confirm the change. Refresh before trying again."
+        }
+    }
+
+    private func refreshMute() async {
+        guard isCurrent(), !Task.isCancelled else { return }
+        do {
+            let current = try await client.commitmentPushMuted(item)
+            guard isCurrent(), !Task.isCancelled else { return }
+            muteState = .confirmed(current)
+        } catch {
+            guard isCurrent(), !Task.isCancelled else { return }
+            muteState = .failed("Couldn’t check the alert setting.")
+        }
+    }
+
+    private func changeMute(to newValue: Bool) async {
+        defer { busy = false }
+        guard isCurrent() else { return }
+        do {
+            try await client.setCommitmentPushMuted(item, muted: newValue)
+            await refreshMute()
+        } catch {
+            guard isCurrent() else { return }
+            muteState = .failed("Couldn’t confirm the alert change. Refresh before trying again.")
         }
     }
 }

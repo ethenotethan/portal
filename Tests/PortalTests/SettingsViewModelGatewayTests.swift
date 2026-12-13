@@ -82,13 +82,14 @@ internal struct SettingsViewModelGatewayTests {
 
     @Test("removing the active gateway falls back to another saved entry")
     @MainActor
-    internal func removingActiveFallsBackToNext() {
+    internal func removingActiveFallsBackToNext() async {
         let settings = SettingsViewModel()
         _ = settings.addGateway(name: "First", url: "ws://first.example.com:8642/v1/ws", apiKey: "k1")
         let second = settings.addGateway(name: "Second", url: "ws://second.example.com:8642/v1/ws", apiKey: "k2")
         #expect(settings.activeGateway?.id == second.id)   // makeActive default
 
-        settings.removeGateway(second)
+        let removed = await settings.removeGateway(second)
+        #expect(removed)
 
         // The active entry was removed, so it falls back to a remaining one
         // rather than leaving nothing selected.

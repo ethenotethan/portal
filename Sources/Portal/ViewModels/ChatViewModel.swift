@@ -278,6 +278,7 @@ final class ChatViewModel: ObservableObject {
     /// sessions that were very much alive.
     @Published internal private(set) var streamingSessionIDs: Set<String> = []
     @Published internal private(set) var privateThreadReplies: [String: Int] = [:]
+    @Published internal private(set) var privateThreadFailures: Set<String> = []
     private var privateThreadSessions: Set<String> = []
     private var freshThreadRuntimes: Set<String> = []
     @Published var isSessionReady: Bool = false
@@ -1029,6 +1030,7 @@ client.eventStream
         freshThreadRuntimes.removeAll()
         privateThreadSessions.removeAll()
         privateThreadReplies = [:]
+        privateThreadFailures = []
         stableSessionByGatewayID.removeAll()
         gatewayIDByStableSession.removeAll()
         lastLiveEventAt.removeAll()
@@ -1172,6 +1174,7 @@ client.eventStream
                 backgroundTurnBuffers[displayID] = buffer
             }
             if privateThreadSessions.remove(runtimeID) != nil { privateThreadSessions.insert(displayID) }
+            if privateThreadFailures.remove(runtimeID) != nil { privateThreadFailures.insert(displayID) }
             if let replies = privateThreadReplies.removeValue(forKey: runtimeID) {
                 privateThreadReplies[displayID] = replies
             }
@@ -2150,6 +2153,9 @@ client.eventStream
             guard let localMessages = localByRole[role], idx < localMessages.count else { continue }
             let localMessage = localMessages[idx]
             let localContent = localMessage.content
+            if merged[i].sentAt == nil, gateway[i].content == localContent {
+                merged[i].sentAt = localMessage.sentAt
+            }
             // Keep the longer text — the local full body beats a gateway preview
             // that dropped the fenced HTML/code block.
             if localContent.count > merged[i].content.count {
@@ -2214,6 +2220,16 @@ client.eventStream
         return history + pending
     }
 
+    nonisolated private static func historyTimestamp(_ raw: [String: AnyCodable]) -> Date? {
+        guard let value = raw["timestamp"] else { return nil }
+        if let seconds = value.doubleValue, seconds.isFinite, seconds > 0 {
+            return Date(timeIntervalSince1970: seconds)
+        }
+        guard let text = value.stringValue else { return nil }
+        return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+            ?? (try? Date.ISO8601FormatStyle().parse(text))
+    }
+
     nonisolated internal static func parseHistoryMessages(_ rawMessages: [[String: AnyCodable]]) -> [ChatMessage] {
         var messages: [ChatMessage] = []
         var currentAuthoredRow: Int?
@@ -2248,7 +2264,7 @@ client.eventStream
                         currentAuthoredRow = nil
                     }
                 }
-                messages.append(ChatMessage(role: .user, content: text))
+                messages.append(ChatMessage(role: .user, content: text, sentAt: historyTimestamp(raw)))
 
             case "assistant":
                 // Flush any pending tool calls before this assistant message
@@ -2264,7 +2280,7 @@ client.eventStream
                 // upgrades this to the full local content when available.
                 let text = raw["text"]?.stringValue ?? raw["preview"]?.stringValue ?? ""
                 guard !text.isEmpty else { continue }
-                var message = ChatMessage(role: .assistant, content: text, status: "complete")
+                var message = ChatMessage(role: .assistant, content: text, status: "complete", sentAt: historyTimestamp(raw))
                 message.attachments = MediaParser.extractAttachments(from: text)
                 if let currentAuthoredRow {
                     replyIndices[currentAuthoredRow] = messages.count
@@ -2348,13 +2364,14 @@ client.eventStream
 
     /// Seed an offscreen turn before sending so even tool-less or fast replies
     /// find their own assistant shell without changing the visible conversation.
-    internal func submitPrivateRoot(_ text: String, runtimeID: String, using client: any AgentBackend) async throws {
+    internal func submitPrivateRoot(_ text: String, runtimeID: String, using client: any AgentBackend,
+                                    sentAt: Date? = Date(), appliedModel: String? = nil) async throws {
         guard gatewayClient === client, case .connected = client.connectionState else {
             throw GatewayError.notConnected
         }
         let switchFence = sessionSwitchGeneration
         let key = displaySessionID(for: runtimeID)
-        let root = ChatMessage(role: .user, content: text)
+        let root = ChatMessage(role: .user, content: text, sentAt: sentAt)
         let reply = ChatMessage(role: .assistant, content: "", isStreaming: true)
         privateThreadSessions.insert(key)
         freshThreadRuntimes.insert(runtimeID)
@@ -2364,10 +2381,11 @@ client.eventStream
             state.isSessionReady = true
             state.isStreaming = true
             state.streamingMessageID = reply.id
+            state.currentModel = appliedModel ?? ""
         }
         ChatHistoryStore.shared.saveMessages([root], forSession: key)
         await applyEphemeralPrompt(for: runtimeID, using: client)
-        await applyDefaultModel(for: runtimeID, using: client)
+        if appliedModel == nil { await applyDefaultModel(for: runtimeID, using: client) }
         guard gatewayClient === client, freshThreadRuntimes.contains(runtimeID),
               case .connected = client.connectionState else { throw GatewayError.notConnected }
         do {
@@ -2396,6 +2414,22 @@ client.eventStream
     }
 
     internal func invalidatePrivateThreadSelection() { sessionSwitchGeneration += 1 }
+
+    internal func switchPrivateThreadModel(_ choice: PrivateChatModelChoice, expectedKey: String,
+                                           confirmed: Bool) async throws -> ModelSwitchOutcome {
+        guard let runtime = sessionID, displaySessionID(for: runtime) == expectedKey,
+              isSessionReady, !isStreaming, let client = gatewayClient as? GatewayClient,
+              case .connected = client.connectionState else { throw GatewayError.notConnected }
+        let outcome = try await client.switchModel(choice.id, provider: choice.provider,
+                                                   sessionID: runtime, confirm: confirmed, sessionOnly: true)
+        guard gatewayClient === client, displaySessionID(for: runtime) == expectedKey else {
+            throw GatewayError.notConnected
+        }
+        if !outcome.confirmRequired {
+            mutateSessionState(for: runtime) { $0.currentModel = outcome.value.isEmpty ? choice.id : outcome.value }
+        }
+        return outcome
+    }
 
     internal func privateThreadActivity(expectedKey: String) -> (messages: [ChatMessage], tools: [ToolCallRecord], live: Bool)? {
         guard let sessionID, displaySessionID(for: sessionID) == expectedKey else { return nil }
@@ -4388,6 +4422,8 @@ client.eventStream
             state.isRemoteTurn = false
             if privateThreadSessions.contains(displayID) {
                 privateThreadReplies[displayID] = PrivateChatThreads.replyCount(in: state.messages)
+                if payload.status == "error" { privateThreadFailures.insert(displayID) }
+                else if privateThreadFailures.contains(displayID) { privateThreadFailures.remove(displayID) }
             }
             let runStatus: SessionRunEvent.RunStatus = payload.status == "error" ? .failed : .completed
             SessionRunHistoryStore.shared.recordRunEnd(
@@ -4507,6 +4543,7 @@ client.eventStream
 
         case .error(let message):
             state.error = message
+            if privateThreadSessions.contains(displayID) { privateThreadFailures.insert(displayID) }
             state.isStreaming = false
             state.isRemoteTurn = false
             state.avatarState = .error

@@ -9,9 +9,12 @@ private let log = PortalLogger(category: "PortalApp")
 /// App inside another App (e.g. `PortalApp().body`), because SwiftUI will
 /// access those StateObjects before the owner is installed and create transient
 /// instances.
+@MainActor
 func requestPortalNotificationAuthorization() {
+    // Install synchronously, before the OS can deliver a cold-launch tap.
+    let notifications = NotificationService.shared
     Task { @MainActor in
-        _ = await NotificationService.shared.requestAuthorization()
+        _ = await notifications.requestAuthorization()
     }
 }
 
