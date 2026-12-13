@@ -226,7 +226,9 @@ internal struct PrivateChatThreadView: View {
                     } else if PrivateThreadRichReply.Presentation(message: message).isVisible {
                         VStack(alignment: .leading, spacing: 7) {
                             assistantAuthor(sentAt: message.sentAt, timestampID: "portalReplyTimestamp")
-                            PrivateThreadRichReply(message: message)
+                            PrivateThreadRichReply(message: message) { attachmentID in
+                                await chat.downloadRemoteAttachment(attachmentID: attachmentID)
+                            }
                         }
                     }
                 }

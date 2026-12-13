@@ -4,6 +4,39 @@ import Testing
 @testable import Portal
 
 internal struct PrivateThreadRichReplyTests {
+    @MainActor
+    @Test internal func resumedThreadCanDownloadItsRemoteVideoOnDemand() async throws {
+        let url = try #require(URL(string: "https://gateway.example/v1/files/thread/clip.mp4"))
+        let backend = VoiceBackendSpy()
+        backend.resumedMessages = [
+            ["role": AnyCodable("user"), "text": AnyCodable("Show me the clip")],
+            ["role": AnyCodable("assistant"), "text": AnyCodable("Proof\nMEDIA:\(url.absoluteString)")]
+        ]
+        let chat = ChatViewModel()
+        chat.setGatewayClient(backend)
+
+        #expect(await chat.selectPrivateThread(key: "thread", freshRuntime: nil))
+        let message = try #require(chat.messages.last { $0.role == .assistant })
+        let attachment = try #require(message.attachments.first)
+        #expect(attachment.downloadState == .notStarted)
+
+        await chat.downloadRemoteAttachment(attachmentID: attachment.id)
+
+        #expect(backend.downloadedURLs == [url])
+        let downloaded = try #require(chat.messages.last { $0.id == message.id }?.attachments.first)
+        guard case .ready(let data) = downloaded.downloadState else {
+            Issue.record("Expected the resumed thread video to become ready")
+            return
+        }
+        #expect(data == backend.downloadedData)
+        let cachedURL = try #require(downloaded.previewFileURL)
+        #expect(try Data(contentsOf: cachedURL) == backend.downloadedData)
+
+        await chat.downloadRemoteAttachment(attachmentID: attachment.id)
+        #expect(backend.downloadedURLs == [url])
+        downloaded.clearDiskCache()
+    }
+
     @Test internal func standaloneReferencesReuseTheArtifactAndGitHubContracts() throws {
         let artifact = try #require(PrivateThreadRichReference(paragraph: "[Open the plan](artifact:release-plan)"))
         #expect(artifact == .artifact(title: "Open the plan", id: "release-plan"))
