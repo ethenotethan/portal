@@ -7,7 +7,16 @@ import AVKit
 /// Opens FilePreviewView on tap when ready.
 struct AttachmentChipView: View {
     let attachment: FileAttachment
+    internal let requestDownload: @MainActor (UUID) async -> Void
     @State private var isPreviewVisible = false
+
+    internal init(
+        attachment: FileAttachment,
+        requestDownload: @escaping @MainActor (UUID) async -> Void = { _ in }
+    ) {
+        self.attachment = attachment
+        self.requestDownload = requestDownload
+    }
 
     internal var body: some View {
         Button {
@@ -166,11 +175,7 @@ struct AttachmentChipView: View {
     }
 
     private func prefetchRemoteAttachment() async {
-        // Access the download manager via the attachment's environment
-        // The actual download is triggered by ChatViewModel observing the attachment
-        // and calling FileDownloadManager. For standalone usage, this is a no-op.
-        // The onAppear + handleTap serve as triggers; the actual download logic
-        // is driven by ChatViewModel integration.
+        await requestDownload(attachment.id)
     }
 }
 
