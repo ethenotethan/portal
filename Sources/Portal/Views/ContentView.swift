@@ -103,7 +103,8 @@ internal struct ContentView: View {
         _cronPoller = StateObject(wrappedValue: CronPoller(graphStore: graphStore))
     }
 
-    var body: some View {
+    // Keep separate type-checking boundaries in the root modifier chain.
+    private var rootContent: some View {
         Group {
             if settings.isConfigured, forumStore.isForumOnly {
                 restrictedMemberSurface
@@ -149,7 +150,10 @@ internal struct ContentView: View {
             handleDeepLink(url)
             return .handled
         })
-        .task {
+    }
+
+    private var connectionContent: some View {
+        rootContent.task {
             if homeScopeInUse != chatHomeScope { resetChatHome() }
             // What the on-device model gets briefed on before a local discussion.
             // Wired here because this is where both view models are owned; read
@@ -206,7 +210,10 @@ internal struct ContentView: View {
                 }
             }
         }
-        .onChange(of: settings.activeGatewayID) { oldID, newID in
+    }
+
+    var body: some View {
+        connectionContent.onChange(of: settings.activeGatewayID) { oldID, newID in
             // User switched gateways: tear down all in-memory state tied to the
             // previous gateway, reconnect the shared client to the new one, and
             // repopulate. Guard against the initial nil→value resolution at
