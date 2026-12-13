@@ -3,6 +3,212 @@ import Testing
 @testable import Portal
 
 internal struct PrivateChatThreadTests {
+    @Test @MainActor internal func privateRegistrationSendsOnlyScopedFieldsAndRequiresScopedAck() async throws {
+        let installation = try #require(UUID(uuidString: "FEED0000-0000-4000-8000-000000000001"))
+        let scope = notificationScope()
+        let token = String(repeating: "a", count: 64)
+        var calls = [PrivatePushRegistrationRPC.Operation]()
+        let result = try await PrivatePushRegistrationRPC.register(
+            token: token, platform: "ios", bundleID: "com.test.portal", installationID: installation,
+            scope: scope, isCurrent: { true }, nextGeneration: { 1 },
+            call: { method, params in
+                calls.append(method)
+                if method == .capabilities {
+                    #expect(params == nil)
+                    return try self.rpcResponse(#"{"capability_names":["push.private_commitments.v2"]}"#)
+                }
+                let fields = try #require(params)
+                #expect(fields["registration_generation"]?.intValue == 1)
+                #expect(fields.filter { $0.key != "registration_generation" }.mapValues(\.stringValue) == [
+                    "token": token, "platform": "ios", "bundle_id": "com.test.portal",
+                    "installation_id": "feed0000-0000-4000-8000-000000000001", "gateway_scope": scope,
+                ])
+                return try self.rpcResponse(#"{"registered":true,"private_commitments":true,"apns_configured":false,"registration_generation":1}"#)
+            }
+        )
+        #expect(calls == [.capabilities, .register])
+        #expect(result == .registered(apnsConfigured: false))
+
+        await #expect(throws: GatewayError.self) {
+            _ = try await PrivatePushRegistrationRPC.register(
+                token: token, platform: "ios", bundleID: "com.test.portal", installationID: installation,
+                scope: scope, isCurrent: { true }, nextGeneration: { 1 },
+                call: { method, _ in
+                    if method == .capabilities {
+                        return try self.rpcResponse(#"{"capability_names":["push.private_commitments.v2"]}"#)
+                    }
+                    return try self.rpcResponse(#"{"registered":true,"apns_configured":true}"#)
+                }
+            )
+        }
+    }
+
+    @Test @MainActor internal func privateRegistrationSkipsLegacyAndSupersededConnections() async throws {
+        for superseded in [false, true] {
+            var current = true
+            var calls = [PrivatePushRegistrationRPC.Operation]()
+            let result = try await PrivatePushRegistrationRPC.register(
+                token: String(repeating: "a", count: 64), platform: "ios", bundleID: "com.test.portal",
+                installationID: UUID(), scope: notificationScope(), isCurrent: { current }, nextGeneration: { 1 },
+                call: { method, _ in
+                    calls.append(method)
+                    current = !superseded
+                    return try self.rpcResponse(superseded
+                        ? #"{"capability_names":["push.private_commitments.v2"]}"#
+                        : #"{"capability_names":["push.register"]}"#)
+                }
+            )
+            #expect(result == .notRegistered)
+            #expect(calls == [.capabilities])
+        }
+    }
+
+    @Test @MainActor internal func privateRevocationRequiresMatchingScopedReceipt() async throws {
+        for receipt in [
+            #"{"removed":false}"#,
+            #"{"removed":false,"private_commitments":true,"registration_generation":7}"#,
+            #"{"removed":true,"private_commitments":true,"registration_generation":6}"#,
+        ] {
+            let confirmed = try await PrivatePushRegistrationRPC.revoke(
+                installationID: UUID(), scope: notificationScope(), generation: 7, isCurrent: { true },
+                call: { method, params in
+                    if method == .capabilities {
+                        return try self.rpcResponse(#"{"capability_names":["push.private_commitments.v2"]}"#)
+                    }
+                    #expect(method == .unregister)
+                    #expect(params?["token"] == nil)
+                    #expect(params?["registration_generation"]?.intValue == 7)
+                    return try self.rpcResponse(receipt)
+                }
+            )
+            #expect(confirmed == receipt.contains(#""registration_generation":7"#))
+        }
+    }
+
+    @Test @MainActor internal func unconfirmedRemovalRetainsFenceAcrossRelaunch() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let installation = UUID()
+        let gateway = UUID()
+        let scope = notificationScope(gateway)
+        let target = PushRegistrationService.Target(gatewayID: gateway, connectionID: UUID(), token: "00", scope: scope)
+        let service = PushRegistrationService(installationID: installation, lifecycleURL: file)
+        #expect(try service.nextRegistration(for: target) == 1)
+        let offline = await service.confirmRemoval(gatewayID: gateway, scope: scope, client: nil, isCurrent: { false })
+        #expect(!offline)
+
+        let relaunched = PushRegistrationService(installationID: installation, lifecycleURL: file)
+        #expect(throws: CocoaError.self) { try relaunched.nextRegistration(for: target) }
+        let wrongScope = await relaunched.confirmRemoval(gatewayID: gateway, scope: notificationScope()) { _ in
+            Issue.record("Revoked using a different address")
+            return true
+        }
+        #expect(!wrongScope)
+        let confirmed = await relaunched.confirmRemoval(gatewayID: gateway, scope: scope) { generation in
+            #expect(generation == 3)
+            return true
+        }
+        #expect(confirmed)
+    }
+
+    private func rpcResponse(_ result: String) throws -> JSONRPCResponse {
+        try JSONDecoder().decode(JSONRPCResponse.self,
+                                 from: Data("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\(result)}".utf8))
+    }
+
+    @Test internal func notificationRouteWaitsForColdLaunchAndIsConsumedOnce() throws {
+        let gateway = notificationScope()
+        let route = try #require(PrivateThreadNotificationRoute(payload: notificationPayload(gateway: gateway)))
+        var inbox = PrivateThreadNotificationInbox()
+        let now = ContinuousClock.now
+        inbox.stage(route, now: now)
+        #expect(inbox.take(gateway: gateway, ready: false, now: now) == nil)
+        #expect(inbox.take(gateway: gateway, ready: true, now: now) == route)
+        #expect(inbox.take(gateway: gateway, ready: true, now: now) == nil)
+    }
+
+    @Test internal func notificationRouteDropsOtherGatewaysAndExpiredTaps() throws {
+        let id = UUID()
+        let gateway = notificationScope(id)
+        let route = try #require(PrivateThreadNotificationRoute(payload: notificationPayload(gateway: gateway)))
+        var inbox = PrivateThreadNotificationInbox()
+        let now = ContinuousClock.now
+        inbox.stage(route, now: now)
+        #expect(inbox.take(gateway: notificationScope(), ready: false, now: now) == nil)
+        #expect(inbox.take(gateway: gateway, ready: true, now: now) == nil)
+        inbox.stage(route, now: now)
+        let edited = PrivateThreadNotificationRoute.scopeToken(gatewayID: id, address: "https://another.example")
+        #expect(inbox.take(gateway: edited, ready: true, now: now) == nil)
+        inbox.stage(route, now: now)
+        #expect(inbox.take(gateway: gateway, ready: true, now: now + .seconds(31)) == nil)
+    }
+
+    @Test internal func notificationRouteKeepsOnlyLatestTapAndRejectsInvalidPayloads() throws {
+        let gateway = notificationScope()
+        let older = try #require(PrivateThreadNotificationRoute(payload: notificationPayload(gateway: gateway)))
+        var payload = notificationPayload(gateway: gateway)
+        payload["source_session_id"] = "another-source"
+        let latest = try #require(PrivateThreadNotificationRoute(payload: payload))
+        var inbox = PrivateThreadNotificationInbox()
+        let now = ContinuousClock.now
+        inbox.stage(older, now: now)
+        inbox.stage(latest, now: now)
+        #expect(inbox.take(gateway: gateway, ready: true, now: now) == latest)
+        for source in ["", " source", "a/b", String(repeating: "a", count: 257)] {
+            payload["source_session_id"] = source
+            #expect(PrivateThreadNotificationRoute(payload: payload) == nil)
+        }
+        payload = notificationPayload(gateway: gateway)
+        payload["portal_route"] = "future_v2"
+        #expect(PrivateThreadNotificationRoute(payload: payload) == nil)
+        payload = notificationPayload(gateway: gateway)
+        payload["gateway_scope"] = "not-a-scope-token"
+        #expect(PrivateThreadNotificationRoute(payload: payload) == nil)
+    }
+
+    private func notificationScope(_ gateway: UUID = UUID()) -> String {
+        PrivateThreadNotificationRoute.scopeToken(gatewayID: gateway, address: "https://gateway.example")
+    }
+
+    private func notificationPayload(gateway: String) -> [AnyHashable: Any] {
+        ["portal_route": "private_thread_v1", "gateway_scope": gateway,
+         "source_session_id": "commitment-source-a"]
+    }
+
+    @Test internal func rootsKeepTheirTimestampAndModelAcrossReloadWithoutDatingLegacyRows() throws {
+        let legacy = Data(#"{"roots":[{"id":"68A45B15-960F-4CE7-AB7B-179967015BC0","text":"Legacy","replyCount":0}]}"#.utf8)
+        var threads = try JSONDecoder().decode(PrivateChatThreads.self, from: legacy)
+        #expect(threads.roots.first?.sentAt == nil)
+        let date = Date(timeIntervalSince1970: 1_775_000_000)
+        let choice = PrivateChatModelChoice(id: "fixture-model", provider: "fixture-provider")
+        let added = threads.addRoot("First line\nSecond line", model: choice, now: date)
+        let root = try #require(added)
+        let restored = try JSONDecoder().decode(PrivateChatThreads.self, from: JSONEncoder().encode(threads))
+        #expect(restored.roots.last?.sentAt == date)
+        #expect(restored.roots.last?.model == choice)
+        #expect(restored.roots.last?.text == "First line\nSecond line")
+        #expect(root.status(pending: false, running: false, failed: false) == .notSent)
+        #expect(root.status(pending: true, running: false, failed: false) == .sending)
+        #expect(root.status(pending: true, running: true, failed: false) == .working)
+        #expect(root.status(pending: false, running: false, failed: true) == .needsAttention)
+        threads.bindRuntime("runtime", to: root.id)
+        threads.recordReplyCount(1, forSession: "runtime")
+        #expect(threads.roots.last?.status(pending: false, running: false, failed: false) == .replied)
+    }
+
+    @Test internal func resumedMessagesKeepWireDatesAndDoNotInventMissingDates() throws {
+        let date = Date(timeIntervalSince1970: 1_775_000_000.25)
+        let history = ChatViewModel.parseHistoryMessages([
+            ["role": AnyCodable("user"), "text": AnyCodable("Question")],
+            ["role": AnyCodable("assistant"), "text": AnyCodable("Answer"), "timestamp": AnyCodable(date.timeIntervalSince1970)]
+        ])
+        #expect(history.count == 2)
+        #expect(history.first?.sentAt == nil)
+        #expect(history.last?.sentAt == date)
+        let restored = try JSONDecoder().decode([ChatMessage].self, from: JSONEncoder().encode(history))
+        #expect(restored.last?.sentAt == date)
+    }
+
     @MainActor
     @Test internal func busyActionsUseOnlyTheSelectedRunningThreadAndDoNotStartAnotherTurn() async throws {
         let backend = VoiceBackendSpy()

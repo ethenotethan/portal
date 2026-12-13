@@ -178,46 +178,51 @@
       "summary": "`PersonaManager` is an `ObservableObject` that publishes `activePersona`. `adoptGatewayPersona(_:)` builds a persona from a `SavedGateway`. `syncFromGateway(_:)` reads the `persona`, `personality` and `full` keys through `GatewayClient.getConfig`, then derives a persona from `persona_md` or `display.agent_name`."
     },
     {
-      "cited_hash": "93cb800bc2535b1308d2d0a85d94480d2f084638fc9e190211a01c665d3b3d09",
+      "cited_hash": "d2215480306336e9002e0e3992075c87a5ffffbcdec0a0fbba3d4308d03fa57e",
       "evidence": [
         {
-          "line": 23,
+          "line": 14,
           "path": "Sources/Portal/Services/PushRegistrationService.swift",
           "text": "final class PushRegistrationService: ObservableObject {"
         },
         {
-          "line": 27,
+          "line": 39,
           "path": "Sources/Portal/Services/PushRegistrationService.swift",
-          "text": "@Published private(set) var deviceTokenHex: String?"
+          "text": "var registrationVersion = 0"
         },
         {
-          "line": 29,
+          "line": 98,
           "path": "Sources/Portal/Services/PushRegistrationService.swift",
-          "text": "@Published private(set) var gatewayAPNsConfigured: Bool?"
+          "text": "let revocation = try reserve(state, gatewayID: gatewayID, scope: scope, removing: true)"
+        },
+        {
+          "line": 154,
+          "path": "Sources/Portal/Services/PushRegistrationService.swift",
+          "text": "internal func sync(target: Target?, client: GatewayClient, isCurrent: @escaping @MainActor () -> Bool) async {"
         }
       ],
       "fields": {
         "reacts_to": [
           "OS registration failure (`registrationFailed`)",
           "OS token callback (`store(deviceToken:)`)",
-          "successful gateway connect (`syncIfNeeded`)"
+          "Changes to the authenticated `privatePushTarget`",
+          "Saved gateway removal (`confirmRemoval`)"
         ],
         "state": [
-          "`deviceTokenHex: String?` (@Published)",
-          "`gatewayAPNsConfigured: Bool?` (@Published)",
-          "`registeredTokenByGateway: [String: String]`"
+          "`deviceTokenHex`",
+          "`gatewayAPNsConfigured`",
+          "Persisted registration version and removal intent"
         ]
       },
       "key": "caller:hermes-services:PushRegistrationService",
       "kind": "surface",
-      "model": "anthropic/claude-opus-5.5",
+      "model": "manual-review",
       "open_questions": [
-        "Callers of `requestDeviceToken` and `syncIfNeeded` are not shown.",
-        "The mechanical page is `settings`, but the excerpt shows no view binding."
+        "The registration receipt confirms gateway configuration, not delivery to a device."
       ],
-      "purpose": "The `hermes-services` component lists push registration among its duties; the rest is inferred from the code. It lets the person running Portal receive remote notifications from a gateway on this device. It re-registers only when the token or the gateway changes. Without it, only local notifications work.",
-      "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
-      "summary": "`PushRegistrationService` is a shared `ObservableObject` that requests an APNs device token and keeps it as `deviceTokenHex`. `syncIfNeeded` registers the token with the connected `GatewayClient` through `registerPushToken`, once per gateway URL and token, and records `gatewayAPNsConfigured`. Failures are logged, and push stays off."
+      "purpose": "Lets Portal receive private Commitment alerts without using the legacy device registry. The local registration version and removal intent survive relaunch so an older in-flight write cannot restore a revoked registration.",
+      "source_revision": "e8c317e07262f6ecbcc315fca6fbcd668c2841c3",
+      "summary": "`PushRegistrationService` keeps the APNs device token and syncs on the current authenticated gateway connection. It checks the scoped capability before sending the token, records only confirmed APNs configuration, and fences registration while gateway removal is pending."
     },
     {
       "cited_hash": "af2b1f6f9b535c6fb7c9d10c02d7aae204345d32a7eaa424aebf4616a87eab10",
@@ -1293,33 +1298,37 @@
       "summary": "`GatewayClient+Learning` is a `client_extension` of `GatewayClient` in `hermes-services` that implements the `learning` JSON-RPC namespace. Calls route through `GatewayClient`, the WebSocket JSON-RPC client described in `docs/GLOSSARY.md`. The map records no callers for it."
     },
     {
-      "cited_hash": "1422d6c375bdab31a4c1bc15efbcac16d45ae83ec12f683a51d878915f3a1735",
+      "cited_hash": "657f0306088ded943b84cc97ff716ef751e676572b900d27b017590ac3acafbc",
       "evidence": [
         {
-          "line": 1,
+          "line": 71,
           "path": "Sources/Portal/Services/GatewayClient+Push.swift",
-          "text": "import Foundation"
+          "text": "internal func privatePushRPC(_ operation: PrivatePushRegistrationRPC.Operation,"
         },
         {
-          "line": 1,
-          "path": "Sources/Portal/Services/PushRegistrationService.swift",
-          "text": "import Foundation"
+          "line": 77,
+          "path": "Sources/Portal/Services/GatewayClient+Push.swift",
+          "text": "return try await call(\"push.register\", params: params, timeout: Self.hotPathTimeout)"
+        },
+        {
+          "line": 79,
+          "path": "Sources/Portal/Services/GatewayClient+Push.swift",
+          "text": "return try await call(\"push.unregister\", params: params, timeout: Self.hotPathTimeout)"
         }
       ],
       "fields": {
         "wraps": [
+          "endpoint:jsonrpc:gateway",
           "endpoint:jsonrpc:push"
         ]
       },
       "key": "client:hermes-services:GatewayClient+Push",
       "kind": "client",
-      "model": "us.anthropic.claude-fable-5-1",
-      "open_questions": [
-        "No source excerpts were supplied, so the concrete `push.*` methods, parameters (such as device tokens), and error handling are unverified."
-      ],
-      "purpose": "Inferred from the map and the `hermes-services` description, which lists push registration as a component duty: it lets `PushRegistrationService` register the device with the Harness gateway over the existing WebSocket, so the person running Portal can receive notifications from their gateway without a separate HTTP path. Without it push registration has no transport to the gateway.",
-      "source_revision": "570a8cf12cc1b6c4a976005ef9d30e1cd85bfb59",
-      "summary": "`GatewayClient+Push` is a `client_extension` of `GatewayClient` in the `hermes-services` component that implements the `push` JSON-RPC namespace. Calls route through `GatewayClient`, the Hermes WebSocket JSON-RPC transport. Its sole caller on the map is `PushRegistrationService`, matching the component description's mention of push registration."
+      "model": "manual-review",
+      "open_questions": [],
+      "purpose": "Keeps the RPC names in the transport adapter while the registration flow controls when to send an installation token or request removal.",
+      "source_revision": "e8c317e07262f6ecbcc315fca6fbcd668c2841c3",
+      "summary": "`GatewayClient+Push` maps typed private-push operations to `gateway.capabilities`, `push.register`, and `push.unregister` on the authenticated `GatewayClient` WebSocket."
     },
     {
       "cited_hash": "f738e04dd81be43c190e4d744b908f2ea551f1d521d921eb9bfd97d7e54913be",
@@ -1957,33 +1966,42 @@
       "summary": "`prompt` is a single-method JSON-RPC namespace that `GatewayClient` dispatches to the Harness gateway over the WebSocket at `/v1/ws`. `ChatViewModel` is its only recorded caller, and each request is matched to its reply through `pendingRequests`. No source excerpt is in the packet, so the method name, parameters and result are not visible."
     },
     {
-      "cited_hash": "1422d6c375bdab31a4c1bc15efbcac16d45ae83ec12f683a51d878915f3a1735",
+      "cited_hash": "f84f83a06ef8caabcd2ac798413f357bb97c1ed899907f29341a658259a802ab",
       "evidence": [
         {
-          "line": 1,
+          "line": 29,
           "path": "Sources/Portal/Services/GatewayClient+Push.swift",
-          "text": "import Foundation"
+          "text": "let response = try await call(.register, ["
         },
         {
-          "line": 1,
-          "path": "Sources/Portal/Services/PushRegistrationService.swift",
-          "text": "import Foundation"
+          "line": 57,
+          "path": "Sources/Portal/Services/GatewayClient+Push.swift",
+          "text": "let response = try await call(.unregister, ["
+        },
+        {
+          "line": 77,
+          "path": "Sources/Portal/Services/GatewayClient+Push.swift",
+          "text": "return try await call(\"push.register\", params: params, timeout: Self.hotPathTimeout)"
+        },
+        {
+          "line": 79,
+          "path": "Sources/Portal/Services/GatewayClient+Push.swift",
+          "text": "return try await call(\"push.unregister\", params: params, timeout: Self.hotPathTimeout)"
         }
       ],
       "fields": {
-        "request_shape": "`push.register` carrying the APNs device token stored by `PushRegistrationService`",
+        "request_shape": "Installation ID, gateway scope and version; registration adds the APNs device token, platform and bundle ID.",
         "streams": false
       },
       "key": "endpoint:jsonrpc:push",
       "kind": "endpoint",
-      "model": "anthropic/claude-sonnet-5.5",
+      "model": "manual-review",
       "open_questions": [
-        "No excerpts were supplied; the second method and exact parameters are not visible.",
-        "Whether the gateway treats repeated `push.register` calls as idempotent is not shown in source."
+        "A scoped receipt does not establish physical-device APNs delivery."
       ],
-      "purpose": "Per `docs/apns-setup.md`, it tells the current gateway which device token to notify, so approvals, turn completions and cron results reach the person running Portal through APNs. Re-registering on each reconnect means switching gateways or rotating tokens does not leave the device unreachable.",
-      "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
-      "summary": "The `push` JSON-RPC namespace is two gateway methods that `GatewayClient` dispatches and the `GatewayClient+Push` extension implements. `PushRegistrationService` invokes it, and per `docs/apns-setup.md` calls `push.register` on every gateway (re)connect. Replies are correlated through `pendingRequests`."
+      "purpose": "Binds this installation to private Commitment alerts on the current gateway and lets Portal revoke that binding before forgetting a saved gateway.",
+      "source_revision": "e8c317e07262f6ecbcc315fca6fbcd668c2841c3",
+      "summary": "`GatewayClient` sends scoped `push.register` and `push.unregister` RPCs on the authenticated connection. `PushRegistrationService` requires the private-push capability before sending either and verifies the scoped receipt."
     },
     {
       "cited_hash": "d8e3bc0356cb47726abe428230a73453e9a840333365b9c031594a148f160ec6",
@@ -2311,7 +2329,7 @@
       "summary": "Per-user JSON documents and directories under the Application Support `portal` folder, written through `FileManager.default`. `ArtifactStore` creates the folder and backs itself with `artifacts.json`. `ActivityStore` sets its `storageDir` there. `ChatViewModel` derives `perfLogURL` from Application Support when `--long-session-perf` is passed."
     },
     {
-      "cited_hash": "7bc19df424fda288e69c2ee0f104dbf6ddd7d0f6520d2467bb616e1702dd6554",
+      "cited_hash": "05d82d7b88dab4669ea20f06f30fc66ddf73edda1b3a96d3c09d1e43c468a0eb",
       "evidence": [
         {
           "line": 230,
@@ -2319,17 +2337,17 @@
           "text": "private var webSocketTask: URLSessionWebSocketTask?"
         },
         {
-          "line": 234,
+          "line": 235,
           "path": "Sources/Portal/Services/GatewayClient.swift",
           "text": "private var pendingRequests: [Int: CheckedContinuation<JSONRPCResponse, Error>] = [:]"
         },
         {
-          "line": 44,
+          "line": 45,
           "path": "Sources/Portal/Views/OnboardingView.swift",
           "text": "Text(\"wss://your-harness.example.com/v1/ws\").foregroundStyle(.tertiary)"
         },
         {
-          "line": 164,
+          "line": 166,
           "path": "Sources/Portal/Views/OnboardingView.swift",
           "text": "TextField(\"ws://192.168.1.x:8642/v1/ws\", text: $settings.gatewayURL)"
         }
@@ -2371,7 +2389,7 @@
       },
       "key": "external:harness-gateway",
       "kind": "external",
-      "model": "us.anthropic.claude-fable-5-1",
+      "model": "manual-review",
       "open_questions": [
         "The docs describe ping/pong keepalive, exponential-backoff reconnect and session resume, but that code is outside the excerpts.",
         "The docs say `http(s)://` is converted to `ws(s)://` with `/v1/ws` appended, presumably in `GatewayURL.swift`, but that code is not excerpted.",
@@ -2379,7 +2397,7 @@
         "`OnboardingView` has an `Authentication` section, but the excerpts do not show which credential the gateway expects."
       ],
       "purpose": "This is the running agent runtime that Portal fronts, so the app is a control surface for a live agent rather than a viewer of local state. The setup docs have the operator install Hermes and run Harness for Portal, then paste its URL; the glossary centralizes `ConnectionState` so every surface agrees on what green/amber/red means. A client workaround (`resolvedMediaURL`) for a server-side bug shows Portal adapts to the gateway, not the reverse. Without it, chat, sessions, wiki, skills and cron stop.",
-      "source_revision": "212038fc9b999b724d10d30520b714bf505bd19e",
+      "source_revision": "e8c317e07262f6ecbcc315fca6fbcd668c2841c3",
       "summary": "The Hermes backend: a WebSocket JSON-RPC server that `GatewayClient` reaches over a `URLSessionWebSocketTask` at a `/v1/ws` URL, matching numbered requests to `pendingRequests` continuations. `OnboardingView` collects the Harness URL (for example `ws://192.168.1.x:8642/v1/ws`) into `settings.gatewayURL`. Every chat, session, wiki, skills, cron, learning and artifact RPC crosses this boundary."
     },
     {
@@ -4578,7 +4596,7 @@
       "summary": "`ArtifactCanvasView` roots the Artifacts page. It observes `ArtifactStore.shared`, refreshes from the gateway, shows an empty state or a list or canvas selected by `viewMode`, filters the list with persistent folder tabs, and opens a chosen living artifact through `ArtifactExpandedOverlay`."
     },
     {
-      "cited_hash": "83f7af18e5907def0d728d884d6b503b05c8637662c858f8774d228d7e2d964a",
+      "cited_hash": "c985e44f9ecfbb3a23b801fbd27e6791dca7efd256432df8808c6b9caf160716",
       "evidence": [
         {
           "line": 11,
@@ -4607,7 +4625,6 @@
         },
         {
           "line": 31,
-          "moved_from": 26,
           "path": "Sources/Portal/Views/SessionListView.swift",
           "text": "private func isCurrent(_ session: Session) -> Bool {"
         }
@@ -4650,15 +4667,15 @@
       },
       "key": "page:chat",
       "kind": "page",
-      "model": "manual-source-review",
+      "model": "manual-review",
       "open_questions": [
         "The `SessionChatCanvas` layout described in the `ChatView` comment is not in the bounded files.",
         "The excerpts do not show how `MLXLocalChatEngine` or `MLXReasoningSummarizer` are reached from `ChatView`; the local-discussion triggers on `ChatInputBar` are the only hint.",
         "`CronSessionView` is a mechanical root of this page but no excerpt shows it; how it relates to `ChatView` is unsettled."
       ],
       "purpose": "This is where the person running Portal talks to the agent: sending prompts, answering clarifications, switching models, using voice, and moving between sessions. The glossary explains `ChatViewModel` consumes an `AgentBackend` so a second platform can sit behind the same chat UI, and keeps per-session runtime state so switching sessions restores messages without a refetch. Without this page the gateway's agent surface has no conversational front.",
-      "source_revision": "dc6fbdd108f0f827ebc7e4fe14b7dc53cd2acdc5",
-      "summary": "Portal opens to private chat. `PrivateChatView` shows roots and `PrivateChatThreadView` presents replies in the selected thread. `ChatView` still displays full execution transcripts and can expand their thought graph."
+      "source_revision": "e8c317e07262f6ecbcc315fca6fbcd668c2841c3",
+      "summary": "Portal opens to private chat. `PrivateChatView` shows conversation roots and `PrivateChatThreadView` shows replies and Commitment updates in the selected thread. `ChatView` still shows full execution transcripts and their thought graph."
     },
     {
       "cited_hash": "8fef3b65e21ffd0c29089c3fd46050015a1f5ae492c731adb022e1cc6064acab",
@@ -4909,7 +4926,7 @@
       "summary": "`GraphsView` hosts two graph surfaces: a wiki graph driven by `WikiGraphViewModel` and a cron dataflow graph driven by a `CronGraphViewModel` built from an injected `CronGraphStore`. It persists the chosen surface under `graphs.surface`, embeds the `PageIntentDockModel` dock owned by `ContentView`, and collapses to the wiki surface alone when an `overrideSource` like `CodeGraphSource` is passed."
     },
     {
-      "cited_hash": "e9b66e89201b17ec4eeb260aee302103945fe53614946760a843b5e279f8a0b9",
+      "cited_hash": "486793c1d17e84da14d34520989743bd2e4f49e8635e7010138eb2b53c2d9bff",
       "evidence": [
         {
           "line": 5,
@@ -4927,22 +4944,22 @@
           "text": "init() {"
         },
         {
-          "line": 51,
+          "line": 50,
           "path": "App/MacApp.swift",
           "text": "CommandGroup(replacing: .appTermination) {}"
         },
         {
-          "line": 54,
+          "line": 53,
           "path": "App/MacApp.swift",
           "text": "CommandGroup(after: .help) {"
         },
         {
-          "line": 62,
+          "line": 61,
           "path": "App/MacApp.swift",
           "text": "Settings {"
         },
         {
-          "line": 74,
+          "line": 73,
           "path": "App/MacApp.swift",
           "text": "MenuBarExtra {"
         }
@@ -4968,14 +4985,14 @@
       },
       "key": "page:launch",
       "kind": "page",
-      "model": "manual-source-review",
+      "model": "manual-review",
       "open_questions": [
         "How `SettingsViewModel` uses `KeychainStore` at launch is not shown; the excerpts cover only the `App` roots.",
         "`GatewayClientWrapper`, `CelebrationManager` and `XAuthService` are also created at launch, but no trigger is listed for them."
       ],
       "purpose": "The system spec says the Portal application owns presentation, local state and persistence. These roots build that state once at launch so every screen sees the same settings, sessions and gateway connection, including the gateway URL and key that the installer docs say Portal keeps in Keychain. On macOS, code comments say the root keeps the app running after the last window closes so notifications still appear. Without these roots no shared state is created or injected.",
-      "source_revision": "dc6fbdd108f0f827ebc7e4fe14b7dc53cd2acdc5",
-      "summary": "`PortalAppIOS` and `PortalAppMac` are the two `App` entry points. Each creates its shared `@StateObject` instances, including `SettingsViewModel`, starts notification, perf, log-sink and session-health services in `init`, and injects the objects into `ContentView`. The macOS root also declares a `Settings` scene, a `MenuBarExtra` and a `Capture Diagnostics Now` command."
+      "source_revision": "e8c317e07262f6ecbcc315fca6fbcd668c2841c3",
+      "summary": "`PortalAppIOS` and `PortalAppMac` create shared state, including `SettingsViewModel`, and inject it into `ContentView`. Both start perf, log-sink and session-health services in `init`; notification setup is in the platform app delegates. The Mac also has a Settings scene, a menu-bar item, and a Capture Diagnostics Now command."
     },
     {
       "cited_hash": "6dce7178db065b6b7f8489bc26e6e997e795bc72b9dc6221e3e0403bc4df3b62",
@@ -5091,10 +5108,10 @@
       "fields": {
         "entry_triggers": [
           "trigger-1dfdf43dca85",
-          "trigger-29cce20377e9",
-          "trigger-2a1837c34296",
-          "trigger-bb596b17bde0",
-          "trigger-e8d8137b17d0",
+          "trigger-4cd5ac43ab3d",
+          "trigger-50d0f115f3a0",
+          "trigger-ac5085eac379",
+          "trigger-fb5359de56ce",
           "trigger-ff601d0302f2"
         ],
         "owns_state_in": [

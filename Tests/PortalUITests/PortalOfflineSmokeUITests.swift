@@ -87,9 +87,16 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         application.buttons["portalFirstMessageSend"].tap()
         let thread = application.buttons["portalOpenThread"].firstMatch
         XCTAssertTrue(thread.waitForExistence(timeout: 5))
+        XCTAssertTrue(application.staticTexts["portalRootTimestamp"].exists)
+        let ownProfile = application.buttons["portalOwnProfile"].firstMatch
+        XCTAssertTrue(ownProfile.exists)
+        ownProfile.tap()
+        XCTAssertTrue(application.staticTexts["Your profile in Portal"].waitForExistence(timeout: 5))
+        application.buttons["Done"].tap()
         XCTAssertFalse(application.staticTexts["Fixture received your message"].exists)
         thread.tap()
         XCTAssertTrue(application.staticTexts["Fixture received your message"].waitForExistence(timeout: 30))
+        XCTAssertTrue(application.staticTexts["portalReplyTimestamp"].firstMatch.exists)
         let activity = application.buttons["portalThreadSessionActivity"]
         XCTAssertTrue(activity.waitForExistence(timeout: 5))
         XCTAssertFalse(application.staticTexts["Recorded session activity"].exists)
@@ -131,6 +138,133 @@ final class PortalOfflineSmokeUITests: XCTestCase {
     }
 
     @MainActor
+    internal func testCommitmentReminderMountsOnlyOnItsSourceAcrossRelaunch() throws {
+        continueAfterFailure = false
+        let endpoint = try XCTUnwrap(ProcessInfo.processInfo.environment["PORTAL_REMINDER_FIXTURE_URL"])
+        XCTAssertEqual(URL(string: endpoint)?.host, "127.0.0.1")
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitest"]
+        app.launchEnvironment = ["PORTAL_GATEWAY_URL": endpoint, "PORTAL_API_KEY": "",
+                                 "PORTAL_REMINDER_FIXTURE_ROOTS": "1"]
+        app.launch()
+        dismissNotificationPromptIfNeeded()
+
+        let roots = app.buttons.matching(identifier: "portalOpenThread")
+        let source = roots.element(boundBy: 0)
+        let sibling = roots.element(boundBy: 1)
+        let attention = app.staticTexts.matching(identifier: "portalRootReminderStatus")
+        let reminders = app.staticTexts.matching(identifier: "portalThreadReminder")
+        let progress = app.staticTexts.matching(identifier: "portalThreadProgress")
+        XCTAssertTrue(source.waitForExistence(timeout: 15))
+        XCTAssertTrue(sibling.exists)
+        XCTAssertTrue(attention.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(attention.count, 1)
+        XCTAssertFalse(reminders.firstMatch.exists, "The home view should not render private thread rows")
+        XCTAssertEqual(attention.firstMatch.label, "Needs attention · 1 reminder")
+        XCTAssertFalse(progress.firstMatch.exists)
+        source.tap()
+        XCTAssertTrue(reminders.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(reminders.count, 1)
+        XCTAssertEqual(reminders.firstMatch.label, "Commitment reminder: Build a verified synthetic timer")
+        XCTAssertEqual(app.staticTexts["portalThreadAttentionLabel"].label, "Needs Attention")
+        XCTAssertTrue(progress.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(progress.count, 1)
+        XCTAssertEqual(progress.firstMatch.label, "The synthetic timer tests passed.")
+        XCTAssertEqual(app.staticTexts["portalThreadProgressLabel"].label, "Progress Update")
+        let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        evidence.name = "source-thread-progress-and-attention"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        app.buttons["portalCloseThread"].tap()
+        sibling.tap()
+        XCTAssertTrue(app.buttons["portalThreadSessionActivity"].waitForExistence(timeout: 20))
+        XCTAssertFalse(reminders.firstMatch.exists)
+        XCTAssertFalse(progress.firstMatch.exists)
+        app.terminate()
+
+        app.launch()
+        XCTAssertTrue(attention.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(attention.count, 1)
+        source.tap()
+        XCTAssertTrue(reminders.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(reminders.count, 1)
+        XCTAssertTrue(progress.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(progress.count, 1)
+    }
+
+    @MainActor
+    internal func testCommitmentFollowPersistsInItsPrivateThread() throws {
+        continueAfterFailure = false
+        let env = ProcessInfo.processInfo.environment
+        let endpoint = try XCTUnwrap(env["PORTAL_FOLLOW_FIXTURE_URL"])
+        let phase = try XCTUnwrap(env["PORTAL_FOLLOW_PHASE"])
+        XCTAssertEqual(URL(string: endpoint)?.host, "127.0.0.1")
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitest"]
+        app.launchEnvironment = ["PORTAL_GATEWAY_URL": endpoint, "PORTAL_API_KEY": "synthetic-portal-key",
+                                 "PORTAL_REMINDER_FIXTURE_ROOTS": "1"]
+        app.launch()
+        dismissNotificationPromptIfNeeded()
+
+        let follow = app.buttons["portalCommitmentFollow"]
+        let mute = app.buttons["portalCommitmentMute"]
+        let home = app.buttons["portalAutopilotButton"]
+        let close = app.buttons["portalCloseThread"]
+        let sibling = app.buttons.matching(identifier: "portalOpenThread").element(boundBy: 1)
+        XCTAssertTrue(sibling.waitForExistence(timeout: 15))
+        sibling.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 15))
+        XCTAssertFalse(follow.exists)
+        XCTAssertFalse(mute.exists)
+        close.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 15))
+        home.tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                    "commitmentRow-", "Build a verified synthetic timer")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 25))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["portalThreadCommitment"].waitForExistence(timeout: 15))
+        XCTAssertTrue(follow.waitForExistence(timeout: 20), app.debugDescription)
+        func expectButton(_ button: XCUIElement, _ label: String) {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", label),
+                                                        object: button)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 20), .completed, button.debugDescription)
+        }
+        switch phase {
+        case "opt-in":
+            expectButton(follow, "Follow this Commitment")
+            XCTAssertFalse(mute.exists)
+            follow.tap()
+            expectButton(follow, "Unfollow")
+        case "mute":
+            expectButton(mute, "Mute alerts")
+            mute.tap()
+            expectButton(mute, "Unmute alerts")
+            expectButton(follow, "Unfollow")
+        case "unmute":
+            expectButton(mute, "Unmute alerts")
+            let reminder = app.staticTexts["portalThreadReminder"]
+            XCTAssertTrue(reminder.waitForExistence(timeout: 15))
+            XCTAssertEqual(reminder.label, "Commitment reminder: Build a verified synthetic timer")
+            XCTAssertEqual(app.staticTexts.matching(identifier: "portalThreadReminder").count, 1)
+            mute.tap()
+            expectButton(mute, "Mute alerts")
+            expectButton(follow, "Unfollow")
+        case "revoke":
+            expectButton(follow, "Unfollow")
+            expectButton(mute, "Mute alerts")
+            follow.tap()
+            expectButton(follow, "Follow this Commitment")
+            XCTAssertFalse(mute.exists)
+        case "read-back":
+            expectButton(follow, "Follow this Commitment")
+            XCTAssertFalse(mute.exists)
+        default:
+            XCTFail("Unknown follow phase: \(phase)")
+        }
+    }
+
+    @MainActor
     internal func testRunningThreadSteersAndQueuesThroughItsComposer() throws {
         continueAfterFailure = false
         guard let endpoint = ProcessInfo.processInfo.environment["PORTAL_BUSY_THREAD_FIXTURE_URL"],
@@ -151,6 +285,7 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         app.buttons["portalFirstMessageSend"].tap()
         let open = app.buttons["portalOpenThread"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Working"].waitForExistence(timeout: 10))
         open.tap()
 
         let steer = app.buttons["portalThreadSteer"]

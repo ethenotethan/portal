@@ -168,3 +168,46 @@ struct ModelPickerMenu: View {
         .background(.quaternary.opacity(0.6), in: Capsule())
     }
 }
+
+/// Unlike the legacy picker, choosing a model here never changes the global default.
+internal struct PrivateChatModelMenu: View {
+    internal let title: String
+    internal let selection: PrivateChatModelChoice?
+    internal let catalog: ModelCatalog?
+    internal var allowsDefault = false
+    internal let select: (PrivateChatModelChoice?) -> Void
+
+    internal var body: some View {
+        Menu {
+            if allowsDefault {
+                Button { select(nil) } label: {
+                    if selection == nil { Label("Default", systemImage: "checkmark") } else { Text("Default") }
+                }
+            }
+            if let catalog, !catalog.selectableProviders.isEmpty {
+                ForEach(catalog.selectableProviders) { provider in
+                    Section(provider.name) {
+                        ForEach(provider.models, id: \.self) { id in
+                            option(PrivateChatModelChoice(id: id, provider: provider.slug))
+                        }
+                    }
+                }
+            } else {
+                ForEach(AgentModel.catalog) { model in option(PrivateChatModelChoice(id: model.id)) }
+            }
+        } label: {
+            Label("\(title): \(selection.map { AgentModel.displayName(for: $0.id) } ?? "Default")",
+                  systemImage: "cpu")
+                .font(.caption)
+                .lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+    }
+
+    private func option(_ choice: PrivateChatModelChoice) -> some View {
+        Button { select(choice) } label: {
+            let name = AgentModel.displayName(for: choice.id)
+            if choice == selection { Label(name, systemImage: "checkmark") } else { Text(name) }
+        }
+    }
+}

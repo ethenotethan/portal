@@ -15,7 +15,6 @@ struct PortalAppIOS: App {
     @StateObject private var xAuth = XAuthService()
 
     init() {
-        requestPortalNotificationAuthorization()
         startPortalPerfInstrumentation()
         startPortalLogSink()
         startPortalSessionHealthMonitor()
@@ -48,6 +47,7 @@ final class PortalIOSAppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        requestPortalNotificationAuthorization()
         // Ask the OS for an APNs device token. Fails silently in the
         // simulator or without the push entitlement — local notifications
         // keep working either way.

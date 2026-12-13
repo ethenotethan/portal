@@ -8695,7 +8695,7 @@
       ],
       "summary": "The user edits the ephemeral prompt override and taps Apply, or taps Clear. Either sends setEphemeralPrompt through GatewayClient over the session namespace to the gateway; the pending request is resolved when the gateway replies and the view flags success.",
       "title": "Clear or apply the ephemeral prompt override",
-      "trigger": "trigger-e8d8137b17d0"
+      "trigger": "trigger-50d0f115f3a0"
     },
     {
       "cited_hash": "a6f93b6e1028f44dfc8c95bb5c8e825f8811b7ad46f9e2c3a35bcdcf5a864907",
@@ -8950,7 +8950,7 @@
       ],
       "summary": "The user taps Refresh, or Retry after an error. loadPrompt asks GatewayClient for the prompt breakdown over the session namespace. The request is parked in the pending pool, sent on the WebSocket, and fulfilled when the gateway answers; the section then renders token stats and prompt sections, or an error with Retry.",
       "title": "Load or refresh the system prompt breakdown",
-      "trigger": "trigger-2a1837c34296"
+      "trigger": "trigger-4cd5ac43ab3d"
     },
     {
       "cited_hash": "9a3233dd7058e37afa1f51b3e538b0373ad51dbf484626bbbaeee710af2c4ee9",

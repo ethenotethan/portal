@@ -16,7 +16,6 @@ struct PortalAppMac: App {
 
     init() {
         configurePortalMacApplication()
-        requestPortalNotificationAuthorization()
         startPortalPerfInstrumentation()
         startPortalLogSink()
         startPortalSessionHealthMonitor()
@@ -100,6 +99,10 @@ struct PortalAppMac: App {
 ///      but having the delegate in place keeps the activation flow reliable
 ///      across the whole app lifecycle.
 final class PortalAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        requestPortalNotificationAuthorization()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Ask the OS for an APNs device token. Silently unavailable when the
         // build lacks the push entitlement/provisioning (e.g. unsigned CI

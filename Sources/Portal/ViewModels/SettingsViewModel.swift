@@ -431,7 +431,18 @@ internal final class SettingsViewModel: ObservableObject {
 
     /// Remove a saved gateway. If it was active, falls back to the first
     /// remaining gateway (if any).
-    func removeGateway(_ gateway: SavedGateway) {
+    @discardableResult
+    internal func removeGateway(_ gateway: SavedGateway, using wrapper: GatewayClientWrapper? = nil) async -> Bool {
+        let matches = {
+            self.activeGateway?.id == gateway.id && self.gatewayURL == gateway.url && self.apiKey == gateway.apiKey
+                && wrapper?.isConnected(to: self) == true
+        }
+        let client = matches() ? wrapper?.client : nil
+        let scope = PrivateThreadNotificationRoute.scopeToken(gatewayID: gateway.id, address: gateway.url)
+        guard await PushRegistrationService.shared.confirmRemoval(gatewayID: gateway.id, scope: scope, client: client,
+                                                                  isCurrent: matches),
+              savedGateways.contains(where: { $0.id == gateway.id && $0.url == gateway.url && $0.apiKey == gateway.apiKey })
+        else { return false }
         savedGateways.removeAll { $0.id == gateway.id }
         persistGateways()
         if gateway.id == activeGatewayID {
@@ -442,6 +453,7 @@ internal final class SettingsViewModel: ObservableObject {
                 activeGatewayID = nil
             }
         }
+        return true
     }
 
     /// Keep the active saved-gateway entry in sync when the user edits the live

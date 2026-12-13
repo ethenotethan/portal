@@ -139,6 +139,7 @@ struct ChatMessage: Identifiable, Codable {
     /// Whether this message should display its timestamp. Set by ChatView —
     /// only the last message in a consecutive same-role group shows it.
     var showTimestamp: Bool = false
+    internal var sentAt: Date?
     /// File attachments extracted from MEDIA: tags in the content.
     var attachments: [FileAttachment] = []
 
@@ -158,7 +159,7 @@ struct ChatMessage: Identifiable, Codable {
 
     enum CodingKeys: String, CodingKey {
         case id, role, content, isStreaming, toolCalls, reasoning, thinkingTrace
-        case usage, status, attachments, userAttachments, graphSnapshot, skills, attachedRuns
+        case usage, status, attachments, userAttachments, graphSnapshot, skills, attachedRuns, sentAt
     }
 
     internal init(from decoder: Decoder) throws {
@@ -175,6 +176,7 @@ struct ChatMessage: Identifiable, Codable {
         thinkingTrace = try container.decodeIfPresent(ThinkingTrace.self, forKey: .thinkingTrace)
         usage = try container.decodeIfPresent(UsageInfo.self, forKey: .usage)
         status = try container.decodeIfPresent(String.self, forKey: .status)
+        sentAt = try container.decodeIfPresent(Date.self, forKey: .sentAt)
         attachments = try container.decodeIfPresent([FileAttachment].self, forKey: .attachments) ?? []
         userAttachments = try container.decodeIfPresent([MediaAttachment].self, forKey: .userAttachments) ?? []
     }
@@ -196,7 +198,8 @@ struct ChatMessage: Identifiable, Codable {
         thinkingTrace: ThinkingTrace? = nil,
         usage: UsageInfo? = nil,
         status: String? = nil,
-        userAttachments: [MediaAttachment] = []
+        userAttachments: [MediaAttachment] = [],
+        sentAt: Date? = Date()
     ) {
         self.id = id
         self.role = role
@@ -210,6 +213,7 @@ struct ChatMessage: Identifiable, Codable {
         self.usage = usage
         self.status = status
         self.userAttachments = userAttachments
+        self.sentAt = sentAt
     }
 
     /// True for gateway-injected cron context messages that should not

@@ -2,6 +2,53 @@ import Foundation
 import Testing
 @testable import Portal
 
+/// Opt in against the companion backend's `--portal-auth` loopback fixture.
+@MainActor
+internal struct PrivatePushLiveIntegrationTests {
+    @Test
+    internal func privatePushRegistrationOverOwnerWebSocket() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let endpoint = try #require(env["COMMITMENT_E2E_URL"].flatMap(URL.init(string:)))
+        try #require(endpoint.scheme == "ws" && endpoint.host == "127.0.0.1" && endpoint.path == "/v1/ws")
+        let apiKey = try #require(env["COMMITMENT_E2E_API_KEY"])
+        let client = GatewayClient(gatewayURL: endpoint, apiKey: apiKey)
+        client.connect()
+        defer { client.disconnect() }
+        for _ in 0..<100 {
+            if case .connected = client.connectionState { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard case .connected = client.connectionState else {
+            Issue.record("Owner WebSocket did not connect")
+            return
+        }
+
+        let installation = UUID()
+        let token = String(repeating: "12", count: 32)
+        let scope = PrivateThreadNotificationRoute.scopeToken(gatewayID: UUID(), address: endpoint.absoluteString)
+        let connectionID = client.connectionInstanceID
+        let result = try await PrivatePushRegistrationRPC.register(
+            token: token, platform: "macos", bundleID: "com.test.portal", installationID: installation,
+            scope: scope, isCurrent: { client.connectionInstanceID == connectionID }, nextGeneration: { 1 },
+            call: { operation, params in
+                try await client.privatePushRPC(operation, params: params)
+            }
+        )
+        guard case .registered = result else {
+            Issue.record("Scoped registration was not acknowledged")
+            return
+        }
+        let revoked = try await PrivatePushRegistrationRPC.revoke(
+            installationID: installation, scope: scope, generation: 2,
+            isCurrent: { client.connectionInstanceID == connectionID },
+            call: { operation, params in
+                try await client.privatePushRPC(operation, params: params)
+            }
+        )
+        #expect(revoked)
+    }
+}
+
 /// Opt in against scripts/commitments_e2e_gateway.py in the companion backend.
 /// No URLProtocol, canned RPC replies, or replacement gateway transport is used.
 @Suite("Commitment live gateway integration")
@@ -56,6 +103,20 @@ internal struct CommitmentLiveIntegrationTests {
             let second = try await client.call("commitments.list", params: [:])
             #expect(first.result?.dictionaryValue?["reminders"]?.arrayValue?.count == 1)
             #expect(second.result?.dictionaryValue?["reminders"]?.arrayValue?.count == 1)
+            var threads = PrivateChatThreads()
+            let firstRoot = threads.addRoot("Synthetic commitment source a")
+            let secondRoot = threads.addRoot("Synthetic commitment source b")
+            let a = try #require(firstRoot)
+            let b = try #require(secondRoot)
+            threads.bindRuntime("old-runtime-a", to: a.id)
+            threads.bindRuntime("old-runtime-b", to: b.id)
+            threads.resolveStableID("commitment-source-a", forRuntime: "old-runtime-a")
+            threads.resolveStableID("commitment-source-b", forRuntime: "old-runtime-b")
+            let restored = try JSONDecoder().decode(PrivateChatThreads.self, from: JSONEncoder().encode(threads))
+            let projected = try await client.commitmentThreadReplies(in: restored)
+            #expect(projected[b.id] == nil)
+            #expect(projected[a.id]?.map(\.id.commitmentID) == [due.id])
+            #expect(try await client.commitmentThreadReplies(in: restored) == projected)
             let resumed = try await client.resumeSession(key: due.sourceSessionID)
             var history = resumed.messages
             for _ in 0..<30 where history.isEmpty {

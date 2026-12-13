@@ -55,13 +55,27 @@ internal struct ContentView: View {
     @State private var pendingCurriculumID: String?
     @State private var showArtifactsPane = false
     @StateObject private var forumStore = ForumStore()
+    @ObservedObject private var notificationService = NotificationService.shared
+    @ObservedObject private var pushRegistration = PushRegistrationService.shared
     @State private var showFiles = false
     @State private var showProfile = false
+    @State private var showOwnProfile = false
     @State private var showHistory = false
     @State private var inspectingSession = false
     @State private var homeScopeInUse: ChatHomeScope?
     @State private var homeDraft = ""
+    @State private var homeModel: PrivateChatModelChoice?
+    @State private var homeModelCatalog: ModelCatalog?
+    @State private var rootModelConfirmation: RootModelConfirmation?
+
+    private struct RootModelConfirmation {
+        let root: PrivateChatThreads.Root
+        let client: GatewayClient
+        let identity: (runtimeID: String, stableID: String?)
+        let message: String
+    }
     @State private var threads = PrivateChatThreads()
+    @State private var reminderSnapshot: ReminderSnapshot?
     @State private var selectedThread: UUID?
     @State private var inspectionReturnThread: UUID?
     @State private var threadDrafts: [UUID: String] = [:]
@@ -156,6 +170,9 @@ internal struct ContentView: View {
                 }
             }
         }
+        .onChange(of: notificationService.privateThreadTapID) { _, _ in routePrivateThreadTap() }
+        .onChange(of: privateThreadTapReady, initial: true) { _, _ in routePrivateThreadTap() }
+        .onChange(of: chatHomeScope) { _, _ in routePrivateThreadTap() }
         .onChange(of: gatewayClientWrapper.isConnected) { _, connected in
             if connected {
                 Task { await sessionList.refreshSessions() }
@@ -170,13 +187,6 @@ internal struct ContentView: View {
                 if wikiViewModel.graph.pages.isEmpty {
                     Task { await wikiViewModel.load(client: gatewayClientWrapper.client) }
                 }
-                // Register this device's APNs token with whichever gateway we
-                // just connected to (no-op until the OS grants a token, and
-                // once per gateway+token thereafter).
-                PushRegistrationService.shared.syncIfNeeded(
-                    client: gatewayClientWrapper.client,
-                    gatewayURL: settings.gatewayURL
-                )
             }
         }
         .onChange(of: settings.isConfigured) { _, configured in
@@ -236,14 +246,10 @@ internal struct ContentView: View {
             // mashing the button coalesces into one dial.
             scheduleSettingsReconnect()
         }
-        .onReceive(PushRegistrationService.shared.$deviceTokenHex) { token in
-            // The OS usually grants the APNs token AFTER the first connect
-            // completes — re-sync when it lands so cold launch registers too.
-            guard token != nil, gatewayClientWrapper.isConnected else { return }
-            PushRegistrationService.shared.syncIfNeeded(
-                client: gatewayClientWrapper.client,
-                gatewayURL: settings.gatewayURL
-            )
+        .task(id: privatePushTarget) { [target = privatePushTarget] in
+            await pushRegistration.sync(target: target, client: gatewayClientWrapper.client) {
+                privatePushTarget == target
+            }
         }
     }
 
@@ -371,6 +377,16 @@ internal struct ContentView: View {
         }
         .sheet(isPresented: $showHistory) { historySheet }
         .sheet(isPresented: $showProfile) { profileSheet }
+        .sheet(isPresented: $showOwnProfile) { PortalOwnChatProfile() }
+        .alert("Change model for new thread?", isPresented: Binding(
+            get: { rootModelConfirmation != nil },
+            set: { if !$0 { rootModelConfirmation = nil } }
+        ), presenting: rootModelConfirmation) { confirmation in
+            Button("Switch and Send") { startPrivateRoot(confirmation.root, confirmed: confirmation) }
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in
+            Text(confirmation.message)
+        }
         #if os(iOS)
         .sheet(isPresented: $showLiveSessions) {
             SessionsDashboard(onOpenSession: { sessionID in
@@ -943,8 +959,13 @@ internal struct ContentView: View {
     private func resetChatHome() {
         homeScopeInUse = chatHomeScope
         threads = threadStore.load(for: chatHomeScope)
+        reminderSnapshot = nil
         inspectionReturnThread = nil
         homeDraft = ""
+        homeModel = nil
+        homeModelCatalog = nil
+        rootModelConfirmation = nil
+        showOwnProfile = false
         threadDrafts = [:]
         pendingRoots = []
         threadErrors = [:]
@@ -973,39 +994,134 @@ internal struct ContentView: View {
             nativeChat
             #endif
         } else if homeScopeInUse == chatHomeScope {
-            if let selectedThread, let root = threads.roots.first(where: { $0.id == selectedThread }) {
-                if horizontalSizeClass == .compact {
-                    privateThread(root)
-                } else {
-                    HStack(spacing: 0) {
-                        privateChatHome
-                        Divider()
-                        privateThread(root).frame(idealWidth: 420, maxWidth: 520)
-                    }
+            privateChatSurface
+                .task(id: reminderRequest) { [request = reminderRequest] in
+                    await refreshThreadReminders(for: request)
                 }
-            } else {
-                privateChatHome
-            }
         } else {
             Color.clear
         }
     }
 
+    @ViewBuilder
+    private var privateChatSurface: some View {
+        if let selectedThread, let root = threads.roots.first(where: { $0.id == selectedThread }) {
+            if horizontalSizeClass == .compact {
+                privateThread(root)
+            } else {
+                HStack(spacing: 0) {
+                    privateChatHome
+                    Divider()
+                    privateThread(root).frame(idealWidth: 420, maxWidth: 520)
+                }
+            }
+        } else {
+            privateChatHome
+        }
+    }
+
+    private struct ReminderScope: Equatable {
+        let gateway: ChatHomeScope
+        let connection: UUID
+        let sources: [UUID: String]
+    }
+
+    private struct ReminderRequest: Equatable {
+        let scope: ReminderScope
+        let selectedThread: UUID?
+    }
+
+    private struct ReminderSnapshot {
+        let scope: ReminderScope
+        let rows: [UUID: [CommitmentThreadReply]]
+    }
+
+    private var reminderScope: ReminderScope? {
+        guard homeScopeInUse == chatHomeScope, gatewayClientWrapper.isConnected(to: settings) else { return nil }
+        let sources = Dictionary(threads.roots.compactMap { root in root.stableID.map { (root.id, $0) } },
+                                 uniquingKeysWith: { first, _ in first })
+        guard !sources.isEmpty else { return nil }
+        return ReminderScope(gateway: chatHomeScope, connection: gatewayClientWrapper.connectionInstanceID,
+                             sources: sources)
+    }
+
+    private var reminderRequest: ReminderRequest? {
+        guard scenePhase == .active, !inspectingSession, let scope = reminderScope else { return nil }
+        return ReminderRequest(scope: scope, selectedThread: selectedThread)
+    }
+
+    private var visibleReminders: [UUID: [CommitmentThreadReply]] {
+        guard let snapshot = reminderSnapshot, snapshot.scope == reminderScope else { return [:] }
+        return snapshot.rows
+    }
+
+    private func refreshThreadReminders(for request: ReminderRequest?) async {
+        guard let request, request == reminderRequest else { return }
+        let index = threads
+        while !Task.isCancelled, request == reminderRequest {
+            do {
+                let rows = try await gatewayClientWrapper.commitmentThreadReplies(in: index, connection: request.scope.connection)
+                guard !Task.isCancelled, request == reminderRequest else { return }
+                reminderSnapshot = ReminderSnapshot(scope: request.scope, rows: rows)
+            } catch {
+                // Keep the last snapshot during transient failures; never log ledger contents.
+                guard !Task.isCancelled, request == reminderRequest else { return }
+                log.debug("Private thread reminder refresh unavailable")
+            }
+            // A quiet ledger has no push signal. Poll only while private chat is in the foreground.
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+        }
+    }
+
     private var privateChatHome: some View {
-        PrivateChatView(persona: displayPersona, roots: threads.roots, selected: selectedThread,
-                        open: openPrivateThread, send: sendPrivateRoot, draft: $homeDraft)
+        let scope = chatHomeScope
+        let client = gatewayClientWrapper.clientIdentity
+        let connected = gatewayClientWrapper.isConnected
+        return PrivateChatView(persona: displayPersona, roots: threads.roots, selected: selectedThread,
+                               reminderCounts: visibleReminders.mapValues { $0.filter(\.isReminder).count },
+                               open: openPrivateThread, send: sendPrivateRoot, ownProfile: { showOwnProfile = true },
+                               status: privateRootStatus, catalog: homeModelCatalog, model: $homeModel, draft: $homeDraft)
+            .task(id: HomeCatalogRequest(scope: scope, client: client, connected: connected)) {
+                guard connected else { return }
+                let catalog: ModelCatalog?
+                do {
+                    catalog = try await gatewayClientWrapper.homeModelOptions(for: client)
+                } catch {
+                    log.debug("Private chat model catalog unavailable")
+                    catalog = nil
+                }
+                guard !Task.isCancelled, scope == chatHomeScope, scope == homeScopeInUse,
+                      client == gatewayClientWrapper.clientIdentity else { return }
+                homeModelCatalog = catalog
+            }
+    }
+
+    private struct HomeCatalogRequest: Equatable {
+        let scope: ChatHomeScope
+        let client: ObjectIdentifier
+        let connected: Bool
+    }
+
+    private func privateRootStatus(_ root: PrivateChatThreads.Root) -> PrivateChatThreads.Status {
+        let key = root.sessionKey ?? ""
+        return root.status(pending: pendingRoots.contains(root.id),
+                           running: gatewayClientWrapper.isConnected && chatViewModel.streamingSessionIDs.contains(key),
+                           failed: threadErrors[root.id] != nil || chatViewModel.privateThreadFailures.contains(key))
     }
 
     private func privateThread(_ root: PrivateChatThreads.Root) -> some View {
         let scope = chatHomeScope
+        let commitment = openedCommitment.flatMap { $0.sourceSessionID == root.stableID ? $0 : nil }
         return PrivateChatThreadView(
             root: root, persona: displayPersona, ready: threadReady, connected: gatewayClientWrapper.isConnected,
             waiting: pendingRoots.contains(root.id) || threadLoading,
             error: threadErrors[root.id] ?? (threadReady && chatViewModel.error != nil ? "This thread encountered an error." : nil),
             busyReplyNotice: busyReplyNotices[root.id], sendingBusyReply: busyReplyRequests[root.id] != nil,
-            commitment: openedCommitment.flatMap { $0.sourceSessionID == root.stableID ? $0 : nil },
+            commitment: commitment,
+            followControl: commitment.flatMap { followControl(for: $0, root: root) },
+            commitmentUpdates: visibleReminders[root.id, default: []],
             draft: Binding(get: { threadDrafts[root.id, default: ""] }, set: { threadDrafts[root.id] = $0 }),
-            close: closePrivateThread, profile: { showProfile = true },
+            close: closePrivateThread, profile: { showProfile = true }, ownProfile: { showOwnProfile = true },
             retry: {
                 if root.sessionKey == nil { startPrivateRoot(root) } else { openPrivateThread(root.id) }
             },
@@ -1018,6 +1134,24 @@ internal struct ContentView: View {
             openDurableSession(childID)
         })
         .id(root.id)
+    }
+
+    private func followControl(for item: PromptCommitment, root: PrivateChatThreads.Root) -> CommitmentFollowControl? {
+        let scope = chatHomeScope
+        let request = threadRequest
+        let client = gatewayClientWrapper.client
+        let connection = client.connectionInstanceID
+        let isCurrent = {
+            scope == chatHomeScope && scope == homeScopeInUse && !inspectingSession
+                && selectedThread == root.id && threadRequest == request
+                && openedCommitment?.id == item.id && openedCommitment?.sourceSessionID == item.sourceSessionID
+                && threads.rootID(forCommitmentSource: item.sourceSessionID) == root.id
+                && gatewayClientWrapper.isConnected(to: settings) && gatewayClientWrapper.client === client
+                && client.connectionInstanceID == connection
+        }
+        guard isCurrent() else { return nil }
+        return CommitmentFollowControl(item: item, client: client, isCurrent: isCurrent,
+                                       identity: [item.id, request.uuidString, connection.uuidString])
     }
 
     private var nativeChat: some View {
@@ -1052,13 +1186,13 @@ internal struct ContentView: View {
 
     private func sendPrivateRoot() {
         guard homeScopeInUse == chatHomeScope, !forumStore.isForumOnly,
-              let root = threads.addRoot(homeDraft) else { return }
+              let root = threads.addRoot(homeDraft, model: homeModel) else { return }
         homeDraft = ""
         persistThreads()
         startPrivateRoot(root)
     }
 
-    private func startPrivateRoot(_ root: PrivateChatThreads.Root) {
+    private func startPrivateRoot(_ root: PrivateChatThreads.Root, confirmed: RootModelConfirmation? = nil) {
         let scope = chatHomeScope
         guard homeScopeInUse == scope, !forumStore.isForumOnly,
               threads.roots.contains(where: { $0.id == root.id && $0.runtimeID == nil }),
@@ -1072,10 +1206,33 @@ internal struct ContentView: View {
                     throw GatewayError.notConnected
                 }
                 wireUpClient(client)
-                let identity = try await client.createSessionIdentity()
+                let identity: (runtimeID: String, stableID: String?)
+                if let confirmed {
+                    guard confirmed.client === client else { throw GatewayError.notConnected }
+                    identity = confirmed.identity
+                } else {
+                    identity = try await client.createSessionIdentity()
+                }
                 let runtime = identity.runtimeID
                 guard scope == chatHomeScope, scope == homeScopeInUse, !forumStore.isForumOnly,
                       client === gatewayClientWrapper.client else { throw GatewayError.notConnected }
+                var appliedModel: String?
+                if let choice = root.model {
+                    let outcome = try await chatViewModel.configurePrivateThreadModel(choice, runtimeID: runtime,
+                                                                                         using: client, confirmed: confirmed != nil)
+                    guard scope == chatHomeScope, scope == homeScopeInUse, !forumStore.isForumOnly,
+                          client === gatewayClientWrapper.client else { throw GatewayError.notConnected }
+                    if outcome.confirmRequired {
+                        pendingRoots.remove(root.id)
+                        threadErrors[root.id] = "Model approval required. Retry to send this message."
+                        if rootModelConfirmation == nil {
+                            rootModelConfirmation = RootModelConfirmation(root: root, client: client, identity: identity,
+                                                                        message: choice.confirmationText(outcome))
+                        }
+                        return
+                    }
+                    appliedModel = outcome.value.isEmpty ? choice.id : outcome.value
+                }
                 runtimeID = runtime
                 threads.bindRuntime(runtime, to: root.id)
                 if let stable = identity.stableID {
@@ -1086,11 +1243,13 @@ internal struct ContentView: View {
                 persistThreads()
                 sessionList.registerOwnedSession(shortHexID: runtime, select: false)
                 spawnTreeStore.createTree(sessionID: runtime)
-                try await chatViewModel.submitPrivateRoot(root.text, runtimeID: runtime, using: client)
+                try await chatViewModel.submitPrivateRoot(root.text, runtimeID: runtime, using: client,
+                                                          sentAt: root.sentAt, appliedModel: appliedModel)
             } catch {
                 guard scope == chatHomeScope, scope == homeScopeInUse else { return }
                 threadErrors[root.id] = runtimeID == nil
-                    ? "Couldn’t start this thread. Check the connection and retry."
+                    ? (root.model == nil ? "Couldn’t start this thread. Check the connection and retry."
+                       : "Couldn’t start this thread with the selected model. No message was sent.")
                     : "Couldn’t confirm delivery. Reopen the thread before sending again."
             }
             guard scope == chatHomeScope, scope == homeScopeInUse else { return }
@@ -1349,12 +1508,41 @@ internal struct ContentView: View {
             openDurableSession(item.sourceSessionID)
             return
         }
+        revealPrivateThread(root)
+        openedCommitment = item
+    }
+
+    private var privateThreadTapReady: Bool {
+        scenePhase == .active && settings.isConfigured && !forumStore.isForumOnly && !isCreatingSession
+            && homeScopeInUse == chatHomeScope && gatewayClientWrapper.isConnected(to: settings)
+    }
+
+    private var privateNotificationScope: String? {
+        settings.activeGateway.map {
+            PrivateThreadNotificationRoute.scopeToken(gatewayID: $0.id, address: settings.gatewayURL)
+        }
+    }
+
+    private var privatePushTarget: PushRegistrationService.Target? {
+        guard settings.isConfigured, !forumStore.isForumOnly, gatewayClientWrapper.isConnected(to: settings),
+              let gateway = settings.activeGateway, let scope = privateNotificationScope, let token = pushRegistration.deviceTokenHex else { return nil }
+        return .init(gatewayID: gateway.id, connectionID: gatewayClientWrapper.connectionInstanceID,
+                     token: token, scope: scope)
+    }
+
+    private func routePrivateThreadTap() {
+        guard let route = notificationService.takePrivateThreadTap(gateway: privateNotificationScope,
+                                                                   ready: privateThreadTapReady),
+              let root = threads.rootID(forCommitmentSource: route.sourceSessionID) else { return }
+        revealPrivateThread(root)
+    }
+
+    private func revealPrivateThread(_ root: UUID) {
         closeAllOverlays()
         inspectingSession = false
         inspectionReturnThread = nil
         selectVisibleRow(nil)
         openPrivateThread(root)
-        openedCommitment = item
     }
 
     private func switchToSession(from notification: Notification) {
@@ -1434,10 +1622,12 @@ internal struct ContentView: View {
     /// Another saved gateway takes over; with none left, Portal returns to setup.
     private func signOutOfForum() {
         guard let active = settings.savedGateways.first(where: settings.isActive) else { return }
-        settings.removeGateway(active)
-        if settings.savedGateways.isEmpty {
-            settings.apiKey = ""
-            settings.isConfigured = false
+        Task {
+            guard await settings.removeGateway(active, using: gatewayClientWrapper) else { return }
+            if settings.savedGateways.isEmpty {
+                settings.apiKey = ""
+                settings.isConfigured = false
+            }
         }
     }
 

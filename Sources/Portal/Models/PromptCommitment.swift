@@ -1,5 +1,35 @@
 import Foundation
 
+/// Display-only projection of a durable occurrence, not a model turn.
+internal struct CommitmentThreadReply: Identifiable, Codable, Equatable, Sendable {
+    internal enum ID: Hashable, Codable, Sendable {
+        case reminder(commitmentID: String, due: Double)
+        case progress(commitmentID: String, updateID: String)
+
+        internal var commitmentID: String {
+            switch self {
+            case let .reminder(id, _), let .progress(id, _): id
+            }
+        }
+
+        internal var due: Double? {
+            if case let .reminder(_, due) = self { return due }
+            return nil
+        }
+
+        internal var updateID: String? {
+            if case let .progress(_, updateID) = self { return updateID }
+            return nil
+        }
+    }
+
+    internal let id: ID
+    internal let createdAt: Double
+    internal let text: String
+
+    internal var isReminder: Bool { id.due != nil }
+}
+
 /// A durable result contract, independent of an assistant turn's lifetime.
 internal struct PromptCommitment: Codable, Identifiable, Equatable, Sendable {
     internal enum Status: String, Codable, CaseIterable, Sendable {
