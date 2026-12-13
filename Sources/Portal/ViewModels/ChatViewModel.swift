@@ -2226,8 +2226,16 @@ client.eventStream
             return Date(timeIntervalSince1970: seconds)
         }
         guard let text = value.stringValue else { return nil }
-        return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
-            ?? (try? Date.ISO8601FormatStyle().parse(text))
+        do {
+            return try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text)
+        } catch {
+            do {
+                return try Date.ISO8601FormatStyle().parse(text)
+            } catch {
+                // Invalid optional history metadata must not drop the message.
+                return nil
+            }
+        }
     }
 
     nonisolated internal static func parseHistoryMessages(_ rawMessages: [[String: AnyCodable]]) -> [ChatMessage] {
@@ -2415,13 +2423,19 @@ client.eventStream
 
     internal func invalidatePrivateThreadSelection() { sessionSwitchGeneration += 1 }
 
+    /// Configure the specific runtime before its first prompt or a thread follow-up.
+    internal func configurePrivateThreadModel(_ choice: PrivateChatModelChoice, runtimeID: String,
+                                              using client: GatewayClient, confirmed: Bool) async throws -> ModelSwitchOutcome {
+        try await client.switchModel(choice.id, provider: choice.provider,
+                                     sessionID: runtimeID, confirm: confirmed, sessionOnly: true)
+    }
+
     internal func switchPrivateThreadModel(_ choice: PrivateChatModelChoice, expectedKey: String,
                                            confirmed: Bool) async throws -> ModelSwitchOutcome {
         guard let runtime = sessionID, displaySessionID(for: runtime) == expectedKey,
               isSessionReady, !isStreaming, let client = gatewayClient as? GatewayClient,
               case .connected = client.connectionState else { throw GatewayError.notConnected }
-        let outcome = try await client.switchModel(choice.id, provider: choice.provider,
-                                                   sessionID: runtime, confirm: confirmed, sessionOnly: true)
+        let outcome = try await configurePrivateThreadModel(choice, runtimeID: runtime, using: client, confirmed: confirmed)
         guard gatewayClient === client, displaySessionID(for: runtime) == expectedKey else {
             throw GatewayError.notConnected
         }

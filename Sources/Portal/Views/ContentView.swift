@@ -1041,7 +1041,7 @@ internal struct ContentView: View {
         let sources = Dictionary(threads.roots.compactMap { root in root.stableID.map { (root.id, $0) } },
                                  uniquingKeysWith: { first, _ in first })
         guard !sources.isEmpty else { return nil }
-        return ReminderScope(gateway: chatHomeScope, connection: gatewayClientWrapper.client.connectionInstanceID,
+        return ReminderScope(gateway: chatHomeScope, connection: gatewayClientWrapper.connectionInstanceID,
                              sources: sources)
     }
 
@@ -1057,12 +1057,16 @@ internal struct ContentView: View {
 
     private func refreshThreadReminders(for request: ReminderRequest?) async {
         guard let request, request == reminderRequest else { return }
-        let client = gatewayClientWrapper.client
         let index = threads
         while !Task.isCancelled, request == reminderRequest {
-            if let rows = try? await client.commitmentThreadReplies(in: index) {
+            do {
+                let rows = try await gatewayClientWrapper.commitmentThreadReplies(in: index, connection: request.scope.connection)
                 guard !Task.isCancelled, request == reminderRequest else { return }
                 reminderSnapshot = ReminderSnapshot(scope: request.scope, rows: rows)
+            } catch {
+                // Keep the last snapshot during transient failures; never log ledger contents.
+                guard !Task.isCancelled, request == reminderRequest else { return }
+                log.debug("Private thread reminder refresh unavailable")
             }
             // A quiet ledger has no push signal. Poll only while private chat is in the foreground.
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
@@ -1071,17 +1075,23 @@ internal struct ContentView: View {
 
     private var privateChatHome: some View {
         let scope = chatHomeScope
-        let client = gatewayClientWrapper.client
+        let client = gatewayClientWrapper.clientIdentity
         let connected = gatewayClientWrapper.isConnected
         return PrivateChatView(persona: displayPersona, roots: threads.roots, selected: selectedThread,
                                reminderCounts: visibleReminders.mapValues { $0.filter(\.isReminder).count },
                                open: openPrivateThread, send: sendPrivateRoot, ownProfile: { showOwnProfile = true },
                                status: privateRootStatus, catalog: homeModelCatalog, model: $homeModel, draft: $homeDraft)
-            .task(id: HomeCatalogRequest(scope: scope, client: ObjectIdentifier(client), connected: connected)) {
+            .task(id: HomeCatalogRequest(scope: scope, client: client, connected: connected)) {
                 guard connected else { return }
-                let catalog = try? await client.modelOptions()
+                let catalog: ModelCatalog?
+                do {
+                    catalog = try await gatewayClientWrapper.homeModelOptions(for: client)
+                } catch {
+                    log.debug("Private chat model catalog unavailable")
+                    catalog = nil
+                }
                 guard !Task.isCancelled, scope == chatHomeScope, scope == homeScopeInUse,
-                      client === gatewayClientWrapper.client else { return }
+                      client == gatewayClientWrapper.clientIdentity else { return }
                 homeModelCatalog = catalog
             }
     }
@@ -1208,8 +1218,8 @@ internal struct ContentView: View {
                       client === gatewayClientWrapper.client else { throw GatewayError.notConnected }
                 var appliedModel: String?
                 if let choice = root.model {
-                    let outcome = try await client.switchModel(choice.id, provider: choice.provider,
-                                                               sessionID: runtime, confirm: confirmed != nil, sessionOnly: true)
+                    let outcome = try await chatViewModel.configurePrivateThreadModel(choice, runtimeID: runtime,
+                                                                                         using: client, confirmed: confirmed != nil)
                     guard scope == chatHomeScope, scope == homeScopeInUse, !forumStore.isForumOnly,
                           client === gatewayClientWrapper.client else { throw GatewayError.notConnected }
                     if outcome.confirmRequired {
@@ -1516,7 +1526,7 @@ internal struct ContentView: View {
     private var privatePushTarget: PushRegistrationService.Target? {
         guard settings.isConfigured, !forumStore.isForumOnly, gatewayClientWrapper.isConnected(to: settings),
               let gateway = settings.activeGateway, let scope = privateNotificationScope, let token = pushRegistration.deviceTokenHex else { return nil }
-        return .init(gatewayID: gateway.id, connectionID: gatewayClientWrapper.client.connectionInstanceID,
+        return .init(gatewayID: gateway.id, connectionID: gatewayClientWrapper.connectionInstanceID,
                      token: token, scope: scope)
     }
 

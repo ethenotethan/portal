@@ -7,56 +7,59 @@ internal struct PrivateChatThreadTests {
         let installation = try #require(UUID(uuidString: "FEED0000-0000-4000-8000-000000000001"))
         let scope = notificationScope()
         let token = String(repeating: "a", count: 64)
-        var calls = [String]()
+        var calls = [PrivatePushRegistrationRPC.Operation]()
         let result = try await PrivatePushRegistrationRPC.register(
             token: token, platform: "ios", bundleID: "com.test.portal", installationID: installation,
-            scope: scope, isCurrent: { true }, nextGeneration: { 1 }
-        ) { method, params in
-            calls.append(method)
-            if method == "gateway.capabilities" {
-                #expect(params == nil)
-                return try self.rpcResponse(#"{"capability_names":["push.private_commitments.v2"]}"#)
+            scope: scope, isCurrent: { true }, nextGeneration: { 1 },
+            call: { method, params in
+                calls.append(method)
+                if method == .capabilities {
+                    #expect(params == nil)
+                    return try self.rpcResponse(#"{"capability_names":["push.private_commitments.v2"]}"#)
+                }
+                let fields = try #require(params)
+                #expect(fields["registration_generation"]?.intValue == 1)
+                #expect(fields.filter { $0.key != "registration_generation" }.mapValues(\.stringValue) == [
+                    "token": token, "platform": "ios", "bundle_id": "com.test.portal",
+                    "installation_id": "feed0000-0000-4000-8000-000000000001", "gateway_scope": scope,
+                ])
+                return try self.rpcResponse(#"{"registered":true,"private_commitments":true,"apns_configured":false,"registration_generation":1}"#)
             }
-            let fields = try #require(params)
-            #expect(fields["registration_generation"]?.intValue == 1)
-            #expect(fields.filter { $0.key != "registration_generation" }.mapValues(\.stringValue) == [
-                "token": token, "platform": "ios", "bundle_id": "com.test.portal",
-                "installation_id": "feed0000-0000-4000-8000-000000000001", "gateway_scope": scope,
-            ])
-            return try self.rpcResponse(#"{"registered":true,"private_commitments":true,"apns_configured":false,"registration_generation":1}"#)
-        }
-        #expect(calls == ["gateway.capabilities", "push.register"])
-        #expect(result == false)
+        )
+        #expect(calls == [.capabilities, .register])
+        #expect(result == .registered(apnsConfigured: false))
 
         await #expect(throws: GatewayError.self) {
             _ = try await PrivatePushRegistrationRPC.register(
                 token: token, platform: "ios", bundleID: "com.test.portal", installationID: installation,
-                scope: scope, isCurrent: { true }, nextGeneration: { 1 }
-            ) { method, _ in
-                if method == "gateway.capabilities" {
-                    return try self.rpcResponse(#"{"capability_names":["push.private_commitments.v2"]}"#)
+                scope: scope, isCurrent: { true }, nextGeneration: { 1 },
+                call: { method, _ in
+                    if method == .capabilities {
+                        return try self.rpcResponse(#"{"capability_names":["push.private_commitments.v2"]}"#)
+                    }
+                    return try self.rpcResponse(#"{"registered":true,"apns_configured":true}"#)
                 }
-                return try self.rpcResponse(#"{"registered":true,"apns_configured":true}"#)
-            }
+            )
         }
     }
 
     @Test @MainActor internal func privateRegistrationSkipsLegacyAndSupersededConnections() async throws {
         for superseded in [false, true] {
             var current = true
-            var calls = [String]()
+            var calls = [PrivatePushRegistrationRPC.Operation]()
             let result = try await PrivatePushRegistrationRPC.register(
                 token: String(repeating: "a", count: 64), platform: "ios", bundleID: "com.test.portal",
-                installationID: UUID(), scope: notificationScope(), isCurrent: { current }, nextGeneration: { 1 }
-            ) { method, _ in
-                calls.append(method)
-                current = !superseded
-                return try self.rpcResponse(superseded
-                    ? #"{"capability_names":["push.private_commitments.v2"]}"#
-                    : #"{"capability_names":["push.register"]}"#)
-            }
-            #expect(result == nil)
-            #expect(calls == ["gateway.capabilities"])
+                installationID: UUID(), scope: notificationScope(), isCurrent: { current }, nextGeneration: { 1 },
+                call: { method, _ in
+                    calls.append(method)
+                    current = !superseded
+                    return try self.rpcResponse(superseded
+                        ? #"{"capability_names":["push.private_commitments.v2"]}"#
+                        : #"{"capability_names":["push.register"]}"#)
+                }
+            )
+            #expect(result == .notRegistered)
+            #expect(calls == [.capabilities])
         }
     }
 
@@ -67,16 +70,17 @@ internal struct PrivateChatThreadTests {
             #"{"removed":true,"private_commitments":true,"registration_generation":6}"#,
         ] {
             let confirmed = try await PrivatePushRegistrationRPC.revoke(
-                installationID: UUID(), scope: notificationScope(), generation: 7, isCurrent: { true }
-            ) { method, params in
-                if method == "gateway.capabilities" {
-                    return try self.rpcResponse(#"{"capability_names":["push.private_commitments.v2"]}"#)
+                installationID: UUID(), scope: notificationScope(), generation: 7, isCurrent: { true },
+                call: { method, params in
+                    if method == .capabilities {
+                        return try self.rpcResponse(#"{"capability_names":["push.private_commitments.v2"]}"#)
+                    }
+                    #expect(method == .unregister)
+                    #expect(params?["token"] == nil)
+                    #expect(params?["registration_generation"]?.intValue == 7)
+                    return try self.rpcResponse(receipt)
                 }
-                #expect(method == "push.unregister")
-                #expect(params?["token"] == nil)
-                #expect(params?["registration_generation"]?.intValue == 7)
-                return try self.rpcResponse(receipt)
-            }
+            )
             #expect(confirmed == receipt.contains(#""registration_generation":7"#))
         }
     }

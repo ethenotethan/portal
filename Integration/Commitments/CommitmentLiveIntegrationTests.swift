@@ -29,17 +29,22 @@ internal struct PrivatePushLiveIntegrationTests {
         let connectionID = client.connectionInstanceID
         let result = try await PrivatePushRegistrationRPC.register(
             token: token, platform: "macos", bundleID: "com.test.portal", installationID: installation,
-            scope: scope, isCurrent: { client.connectionInstanceID == connectionID }, nextGeneration: { 1 }
-        ) { method, params in
-            try await client.call(method, params: params, timeout: 5)
+            scope: scope, isCurrent: { client.connectionInstanceID == connectionID }, nextGeneration: { 1 },
+            call: { operation, params in
+                try await client.privatePushRPC(operation, params: params)
+            }
+        )
+        guard case .registered = result else {
+            Issue.record("Scoped registration was not acknowledged")
+            return
         }
-        #expect(result != nil)
         let revoked = try await PrivatePushRegistrationRPC.revoke(
             installationID: installation, scope: scope, generation: 2,
-            isCurrent: { client.connectionInstanceID == connectionID }
-        ) { method, params in
-            try await client.call(method, params: params, timeout: 5)
-        }
+            isCurrent: { client.connectionInstanceID == connectionID },
+            call: { operation, params in
+                try await client.privatePushRPC(operation, params: params)
+            }
+        )
         #expect(revoked)
     }
 }

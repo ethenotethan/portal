@@ -278,17 +278,17 @@ internal struct CommitmentFollowControl: View {
         case unknown, confirmed(Bool), failed(String)
     }
 
-    let item: PromptCommitment
-    let client: GatewayClient
-    let isCurrent: () -> Bool
-    let identity: [String]
+    internal let item: PromptCommitment
+    internal let client: GatewayClient
+    internal let isCurrent: () -> Bool
+    internal let identity: [String]
     @State private var decision: CommitmentFollowDecision?
     @State private var busy = false
     @State private var notice: String?
     @State private var supportsMute = false
     @State private var muteState = MuteState.unknown
 
-    var body: some View {
+    internal var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let decision {
                 Button(decision.enabled ? "Unfollow" : "Follow this Commitment",

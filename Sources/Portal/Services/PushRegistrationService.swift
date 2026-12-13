@@ -14,11 +14,11 @@ private let log = PortalLogger(category: "PushRegistration")
 final class PushRegistrationService: ObservableObject {
     static let shared = PushRegistrationService()
 
-    struct Target: Hashable {
-        let gatewayID: UUID
-        let connectionID: UUID
-        let token: String
-        let scope: String
+    internal struct Target: Hashable {
+        internal let gatewayID: UUID
+        internal let connectionID: UUID
+        internal let token: String
+        internal let scope: String
     }
 
     @Published private(set) var deviceTokenHex: String?
@@ -35,8 +35,14 @@ final class PushRegistrationService: ObservableObject {
             let scope: String
             var removing: Bool
         }
-        var generation = 0
+        // This is a durable monotonic version, not the in-flight identity below.
+        var registrationVersion = 0
         var attempts: [UUID: Attempt] = [:]
+
+        private enum CodingKeys: String, CodingKey {
+            case registrationVersion = "generation"
+            case attempts
+        }
     }
 
     private func lifecycleURL() throws -> URL {
@@ -55,17 +61,17 @@ final class PushRegistrationService: ObservableObject {
     }
 
     private func reserve(_ state: Lifecycle, gatewayID: UUID, scope: String, removing: Bool) throws -> Int {
-        guard state.generation >= 0, state.generation < 9_007_199_254_740_991 else {
+        guard state.registrationVersion >= 0, state.registrationVersion < 9_007_199_254_740_991 else {
             throw CocoaError(.fileWriteUnknown)
         }
         var next = state
-        next.generation += 1
+        next.registrationVersion += 1
         next.attempts[gatewayID] = .init(scope: scope, removing: removing)
         let url = try lifecycleURL()
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         // Persist intent and generation together before any token or revoke is sent.
         try JSONEncoder().encode(next).write(to: url, options: .atomic)
-        return next.generation
+        return next.registrationVersion
     }
 
     internal func confirmRemoval(gatewayID: UUID, scope: String, client: GatewayClient?,
@@ -75,10 +81,11 @@ final class PushRegistrationService: ObservableObject {
             guard let client, isCurrent(), client.connectionInstanceID == connection else { return false }
             return try await PrivatePushRegistrationRPC.revoke(
                 installationID: installationID, scope: scope, generation: revocation,
-                isCurrent: { isCurrent() && client.connectionInstanceID == connection }
-            ) { method, params in
-                try await client.call(method, params: params, timeout: GatewayClient.hotPathTimeout)
-            }
+                isCurrent: { isCurrent() && client.connectionInstanceID == connection },
+                call: { operation, params in
+                    try await client.privatePushRPC(operation, params: params)
+                }
+            )
         }
     }
 
@@ -144,7 +151,7 @@ final class PushRegistrationService: ObservableObject {
         log.info("APNs registration unavailable: \(error.localizedDescription)")
     }
 
-    func sync(target: Target?, client: GatewayClient, isCurrent: @escaping @MainActor () -> Bool) async {
+    internal func sync(target: Target?, client: GatewayClient, isCurrent: @escaping @MainActor () -> Bool) async {
         guard !Task.isCancelled, isCurrent() else { return }
         let generation = UUID()
         self.generation = generation
@@ -163,14 +170,16 @@ final class PushRegistrationService: ObservableObject {
             let valid = { self.generation == generation && isCurrent() }
             guard valid() else { return }
             do {
-                let configured = try await PrivatePushRegistrationRPC.register(
+                let registration = try await PrivatePushRegistrationRPC.register(
                     token: target.token, platform: platform, bundleID: bundleID,
                     installationID: installationID, scope: target.scope, isCurrent: valid,
-                    nextGeneration: { try self.nextRegistration(for: target) }
-                ) { method, params in
-                    try await client.call(method, params: params, timeout: GatewayClient.hotPathTimeout)
-                }
-                if valid(), (try readLifecycle()).attempts[target.gatewayID]?.removing != true {
+                    nextGeneration: { try self.nextRegistration(for: target) },
+                    call: { operation, params in
+                        try await client.privatePushRPC(operation, params: params)
+                    }
+                )
+                if valid(), (try readLifecycle()).attempts[target.gatewayID]?.removing != true,
+                   case .registered(let configured) = registration {
                     gatewayAPNsConfigured = configured
                 }
             } catch {

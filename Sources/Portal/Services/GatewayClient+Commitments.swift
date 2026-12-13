@@ -17,10 +17,10 @@ internal protocol CommitmentRPCGateway: CommitmentGateway {
 extension GatewayClient: CommitmentRPCGateway {}
 
 internal struct CommitmentFollowDecision: Decodable, Sendable {
-    let commitmentID: String
-    let sourceSessionID: String
-    let enabled: Bool
-    let revision: Int
+    internal let commitmentID: String
+    internal let sourceSessionID: String
+    internal let enabled: Bool
+    internal let revision: Int
 
     private enum CodingKeys: String, CodingKey {
         case commitmentID = "commitment_id"

@@ -2156,7 +2156,7 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
         try await switchModel(model, provider: provider, sessionID: sessionID, confirm: confirm, sessionOnly: false)
     }
 
-    func switchModel(_ model: String, provider: String?, sessionID: String, confirm: Bool,
+    internal func switchModel(_ model: String, provider: String?, sessionID: String, confirm: Bool,
                      sessionOnly: Bool) async throws -> ModelSwitchOutcome {
         // A bare model ID resolves against the gateway's CURRENT provider —
         // picks from another provider's picker section must say which one.

@@ -18,7 +18,7 @@ struct GatewayCapabilities: Equatable, Sendable {
     var agentVersion: String?
     var capabilityNames: Set<String>
 
-    var supportsCommitmentFollow: Bool {
+    internal var supportsCommitmentFollow: Bool {
         ["commitments.follow.get", "commitments.follow.opt_in", "commitments.follow.revoke"]
             .allSatisfy(capabilityNames.contains)
     }
