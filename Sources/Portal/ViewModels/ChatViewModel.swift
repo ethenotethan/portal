@@ -4933,6 +4933,7 @@ client.eventStream
 
             messages[idx].content = payload.text
             messages[idx].isStreaming = false
+            if messages[idx].sentAt == nil { messages[idx].sentAt = Date() }
             messages[idx].usage = payload.usage
             messages[idx].status = payload.status
             finishThinkingTrace(on: &messages[idx], finalReasoning: payload.reasoning)
