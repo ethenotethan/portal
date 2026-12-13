@@ -1633,7 +1633,7 @@ client.eventStream
                 return false
             }
             let inMemoryMessages = cachedBeforeResume?.messages ?? []
-            let parsedMessages: [ChatMessage] = await Task.detached(priority: .userInitiated) {
+            var parsedMessages: [ChatMessage] = await Task.detached(priority: .userInitiated) {
                 Self.mergeResumeHistory(
                     gateway: Self.parseHistoryMessages(rawMessages),
                     disk: localMessages ?? [],
@@ -1644,6 +1644,16 @@ client.eventStream
                 log.info("ignoring resume for \(key) superseded while merging history")
                 return false
             }
+            // A terminal event can land while session.resume or the detached
+            // parse is in flight. Re-read state after the final await and fold
+            // its metadata into the persisted snapshot before replacing it.
+            // Otherwise a fast message.complete can stamp a completion time,
+            // then this stale resume immediately erases it.
+            let latestStateBeforeApply = sessionStates[key]
+            parsedMessages = Self.mergeHistory(
+                gateway: parsedMessages,
+                local: latestStateBeforeApply?.messages ?? []
+            )
             // The resume RPC is async, so more background tokens can have
             // arrived since `beginSwitchToSession` adopted: fold them in before
             // reading the cache, or they are judged stale and thrown away below.
@@ -1697,10 +1707,10 @@ client.eventStream
                         messages: parsedMessages,
                         isStreaming: false,
                         isSessionReady: true,
-                        sessionTitle: cachedBeforeResume?.sessionTitle ?? sessionTitle,
-                        responseStyle: cachedBeforeResume?.responseStyle ?? .storedDefault,
-                        currentModel: cachedBeforeResume?.currentModel ?? "",
-                        activeSkills: cachedBeforeResume?.activeSkills ?? []
+                        sessionTitle: latestStateBeforeApply?.sessionTitle ?? cachedBeforeResume?.sessionTitle ?? sessionTitle,
+                        responseStyle: latestStateBeforeApply?.responseStyle ?? cachedBeforeResume?.responseStyle ?? .storedDefault,
+                        currentModel: latestStateBeforeApply?.currentModel ?? cachedBeforeResume?.currentModel ?? "",
+                        activeSkills: latestStateBeforeApply?.activeSkills ?? cachedBeforeResume?.activeSkills ?? []
                     )
                 }
             } else if cachedBeforeResume == nil, ChatHistoryStore.shared.hasLocalMessages(forSession: key) {
