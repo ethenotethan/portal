@@ -1024,11 +1024,19 @@ internal struct ContentView: View {
         let gateway: ChatHomeScope
         let connection: UUID
         let sources: [UUID: String]
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.gateway == rhs.gateway && lhs.connection == rhs.connection && lhs.sources == rhs.sources
+        }
     }
 
     private struct ReminderRequest: Equatable {
         let scope: ReminderScope
         let selectedThread: UUID?
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.scope == rhs.scope && lhs.selectedThread == rhs.selectedThread
+        }
     }
 
     private struct ReminderSnapshot {
@@ -1074,24 +1082,23 @@ internal struct ContentView: View {
     }
 
     private var privateChatHome: some View {
-        let scope = chatHomeScope
-        let client = gatewayClientWrapper.clientIdentity
-        let connected = gatewayClientWrapper.isConnected
+        let request = HomeCatalogRequest(scope: chatHomeScope, client: gatewayClientWrapper.clientIdentity,
+                                         connected: gatewayClientWrapper.isConnected)
         return PrivateChatView(persona: displayPersona, roots: threads.roots, selected: selectedThread,
                                reminderCounts: visibleReminders.mapValues { $0.filter(\.isReminder).count },
                                open: openPrivateThread, send: sendPrivateRoot, ownProfile: { showOwnProfile = true },
                                status: privateRootStatus, catalog: homeModelCatalog, model: $homeModel, draft: $homeDraft)
-            .task(id: HomeCatalogRequest(scope: scope, client: client, connected: connected)) {
-                guard connected else { return }
+            .task(id: request) {
+                guard request.connected else { return }
                 let catalog: ModelCatalog?
                 do {
-                    catalog = try await gatewayClientWrapper.homeModelOptions(for: client)
+                    catalog = try await gatewayClientWrapper.homeModelOptions(for: request.client)
                 } catch {
                     log.debug("Private chat model catalog unavailable")
                     catalog = nil
                 }
-                guard !Task.isCancelled, scope == chatHomeScope, scope == homeScopeInUse,
-                      client == gatewayClientWrapper.clientIdentity else { return }
+                guard !Task.isCancelled, request.scope == chatHomeScope, request.scope == homeScopeInUse,
+                      request.client == gatewayClientWrapper.clientIdentity else { return }
                 homeModelCatalog = catalog
             }
     }
