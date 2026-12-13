@@ -140,6 +140,20 @@ internal struct HistoryToolIdentityTests {
         #expect(merged.last?.attachedRuns.isEmpty == true)
     }
 
+    @Test("Resume keeps newer in-memory completion metadata over a stale disk snapshot")
+    internal func resumeMergeKeepsLiveCompletionTimestamp() throws {
+        let completedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let gateway = ChatMessage(role: .assistant, content: "Finished", sentAt: nil)
+        let staleDisk = ChatMessage(role: .assistant, content: "Finished", sentAt: nil)
+        let liveMemory = ChatMessage(role: .assistant, content: "Finished", sentAt: completedAt)
+
+        let merged = ChatViewModel.mergeResumeHistory(
+            gateway: [gateway], disk: [staleDisk], memory: [liveMemory]
+        )
+
+        #expect(try #require(merged.first).sentAt == completedAt)
+    }
+
     @Test("Tools trailing the transcript still land on the last assistant turn")
     internal func trailingToolsAreFlushed() throws {
         let raw = [assistant("Working"), tool("Read"), tool("Grep")]

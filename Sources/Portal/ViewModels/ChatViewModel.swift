@@ -1632,12 +1632,13 @@ client.eventStream
                 log.info("ignoring resume for \(key) superseded while loading local history")
                 return false
             }
+            let inMemoryMessages = cachedBeforeResume?.messages ?? []
             let parsedMessages: [ChatMessage] = await Task.detached(priority: .userInitiated) {
-                var parsed = Self.parseHistoryMessages(rawMessages)
-                if !parsed.isEmpty, let local = localMessages {
-                    parsed = Self.mergeHistory(gateway: parsed, local: local)
-                }
-                return parsed
+                Self.mergeResumeHistory(
+                    gateway: Self.parseHistoryMessages(rawMessages),
+                    disk: localMessages ?? [],
+                    memory: inMemoryMessages
+                )
             }.value
             guard generation == sessionSwitchGeneration else {
                 log.info("ignoring resume for \(key) superseded while merging history")
@@ -2165,6 +2166,25 @@ client.eventStream
                !localContent.isEmpty, gateway[i].content == localContent {
                 merged[i].attachedRuns = localMessage.attachedRuns.filter { !gatewayWorkerIDs.contains($0.id) }
             }
+        }
+        return merged
+    }
+
+    /// Enrich a resumed gateway transcript from both local snapshots. The disk
+    /// cache can lag a just-completed offscreen turn, while the in-memory state
+    /// already carries its completion timestamp and activity. Applying memory
+    /// last prevents the resume RPC from erasing that newer metadata.
+    nonisolated internal static func mergeResumeHistory(
+        gateway: [ChatMessage],
+        disk: [ChatMessage],
+        memory: [ChatMessage]
+    ) -> [ChatMessage] {
+        var merged = gateway
+        if !merged.isEmpty, !disk.isEmpty {
+            merged = mergeHistory(gateway: merged, local: disk)
+        }
+        if !merged.isEmpty, !memory.isEmpty {
+            merged = mergeHistory(gateway: merged, local: memory)
         }
         return merged
     }
