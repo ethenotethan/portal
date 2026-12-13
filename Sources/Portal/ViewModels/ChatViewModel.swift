@@ -4431,6 +4431,7 @@ client.eventStream
             }
             state.messages[idx].content = payload.text
             state.messages[idx].isStreaming = false
+            if state.messages[idx].sentAt == nil { state.messages[idx].sentAt = Date() }
             state.messages[idx].usage = payload.usage
             state.messages[idx].status = payload.status
             state.messages[idx].attachments = attachments(from: payload.text)

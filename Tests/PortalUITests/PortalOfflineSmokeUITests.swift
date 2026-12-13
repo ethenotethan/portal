@@ -104,14 +104,15 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(application.staticTexts["Recorded session activity"].waitForExistence(timeout: 5))
         XCTAssertTrue(application.descendants(matching: .any)["portalThreadReply"].firstMatch.exists)
 
-        let unlinkedRun = application.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Unlinked fixture run")).firstMatch
-        XCTAssertTrue(unlinkedRun.waitForExistence(timeout: 5))
+        let activityPane = application.scrollViews["portalThreadSessionActivityPane"]
+        let unlinkedRun = attachedRun(at: 0, in: activityPane)
+        XCTAssertTrue(scroll(activityPane, to: unlinkedRun), "Unlinked delegated work should be reachable in activity")
         unlinkedRun.tap()
         XCTAssertTrue(application.staticTexts["Unlinked fixture result"].waitForExistence(timeout: 5))
         application.buttons["Done"].tap()
 
-        let linkedRun = application.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Linked fixture run")).firstMatch
-        XCTAssertTrue(linkedRun.waitForExistence(timeout: 5))
+        let linkedRun = attachedRun(at: 1, in: activityPane)
+        XCTAssertTrue(scroll(activityPane, to: linkedRun), "Linked delegated work should be reachable in activity")
         linkedRun.tap()
         let child = application.staticTexts["Transcript from the real child"]
         XCTAssertTrue(child.waitForExistence(timeout: 10), "A linked run should open the child conversation")
@@ -309,6 +310,25 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(identifier: "Make a packing list next").count, 1)
         XCTAssertFalse(steer.exists)
         XCTAssertEqual(queue.label, "Send")
+    }
+
+    @MainActor
+    private func attachedRun(at index: Int, in activityPane: XCUIElement) -> XCUIElement {
+        activityPane.buttons.element(boundBy: index)
+    }
+
+    @MainActor
+    private func scroll(_ scrollView: XCUIElement, to element: XCUIElement) -> Bool {
+        guard scrollView.waitForExistence(timeout: 5) else { return false }
+        for _ in 0..<12 {
+            if element.exists && element.isHittable { return true }
+            scrollView.swipeDown()
+        }
+        for _ in 0..<12 {
+            if element.exists && element.isHittable { return true }
+            scrollView.swipeUp()
+        }
+        return element.exists && element.isHittable
     }
 
     @MainActor
