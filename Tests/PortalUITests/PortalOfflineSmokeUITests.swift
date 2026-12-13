@@ -96,7 +96,10 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertFalse(application.staticTexts["Fixture received your message"].exists)
         thread.tap()
         XCTAssertTrue(application.staticTexts["Fixture received your message"].waitForExistence(timeout: 30))
-        XCTAssertTrue(application.descendants(matching: .any)["portalReplyTimestamp"].firstMatch.exists)
+        XCTAssertTrue(
+            application.descendants(matching: .any)["portalReplyTimestamp"].firstMatch
+                .waitForExistence(timeout: 10)
+        )
         let activity = application.buttons["portalThreadSessionActivity"]
         XCTAssertTrue(activity.waitForExistence(timeout: 5))
         XCTAssertFalse(application.staticTexts["Recorded session activity"].exists)
