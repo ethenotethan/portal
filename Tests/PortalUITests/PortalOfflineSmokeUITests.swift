@@ -27,7 +27,7 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Autopilot"].waitForExistence(timeout: 5))
         app.buttons["portalSurfaceBack"].tap()
 
-        app.buttons["portalMoreButton"].tap()
+        tapCenter(of: app.buttons["portalMoreButton"])
         for name in ["Settings", "Sessions", "Crons", "Activity", "Skills", "Feed", "Learning", "Graphs", "Files", "Artifacts"] {
             XCTAssertTrue(app.buttons[name].exists, "Missing clickout: \(name)")
         }
@@ -96,7 +96,7 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertFalse(application.staticTexts["Fixture received your message"].exists)
         thread.tap()
         XCTAssertTrue(application.staticTexts["Fixture received your message"].waitForExistence(timeout: 30))
-        XCTAssertTrue(application.staticTexts["portalReplyTimestamp"].firstMatch.exists)
+        XCTAssertTrue(application.descendants(matching: .any)["portalReplyTimestamp"].firstMatch.exists)
         let activity = application.buttons["portalThreadSessionActivity"]
         XCTAssertTrue(activity.waitForExistence(timeout: 5))
         XCTAssertFalse(application.staticTexts["Recorded session activity"].exists)
@@ -329,6 +329,12 @@ final class PortalOfflineSmokeUITests: XCTestCase {
             scrollView.swipeUp()
         }
         return element.exists && element.isHittable
+    }
+
+    @MainActor
+    private func tapCenter(of element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     @MainActor
