@@ -97,6 +97,19 @@ internal struct SubagentGraphIntegratorTests {
         #expect(integrator.agentNodes[0].agentThinking == "pondering...")
     }
 
+    @Test("long thinking streams retain only the newest bounded tail")
+    internal func thinkingTailIsBounded() async throws {
+        let integrator = SubagentGraphIntegrator()
+        integrator.upsertAgent(payload: spawnPayload(id: "s1"), running: true, delegatingToolID: nil)
+        let retainedTail = String(repeating: "b", count: 4_000)
+        integrator.appendThinking(String(repeating: "a", count: 32) + retainedTail, subagentID: "s1")
+
+        for _ in 0..<40 where integrator.agentNodes[0].agentThinking == nil {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        #expect(integrator.agentNodes[0].agentThinking == retainedTail)
+    }
+
     /// A second spawn for the SAME subagent id updates the existing run in
     /// place rather than creating a duplicate: a deferred start_request arrives
     /// after spawn_requested, so `running` backfills `startedAt`, and a goal
