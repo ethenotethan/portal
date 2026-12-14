@@ -286,6 +286,12 @@ internal struct PrivateChatThreadTests {
         await chat.submitPrivateReply(expectedKey: a)
         #expect(backend.submittedPrompts.map(\.sessionID) == [a, b, a])
         #expect(backend.submittedPrompts.map(\.text) == ["First question", "Second question", "Go on"])
+
+        // A fresh offscreen completion can be opened before its detached disk
+        // save lands. Its in-memory transcript must still carry the timestamp.
+        _ = chat.beginSwitchToSession(key: b)
+        #expect(chat.messages.map(\.content) == ["Second question", "Second answer"])
+        #expect(chat.messages.last?.sentAt != nil)
     }
 
     @MainActor

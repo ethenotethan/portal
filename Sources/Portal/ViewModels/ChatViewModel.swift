@@ -4746,13 +4746,16 @@ client.eventStream
                 // events. Dropping it after message.start meant the following
                 // tool.start/message.complete could no longer find the message
                 // to stamp or persist. Once complete, the transcript is on disk
-                // and can normally be released again. One exception is a
-                // completion under an as-yet-unmapped runtime id while resume is
-                // establishing its stable id: retain that state until the binding
-                // can transfer completion-only metadata such as sentAt.
+                // and can normally be released again. Exceptions are a completion
+                // under an as-yet-unmapped runtime id while resume establishes its
+                // stable id, and a fresh private thread whose async disk save may
+                // still be pending when the user immediately opens it. Retain both
+                // until resume can transfer completion-only metadata such as sentAt.
                 let awaitsRuntimeBinding = pendingResumeKey != nil
                     && stableSessionByGatewayID[eventSessionID] == nil
-                slimState.messages = state.isStreaming || awaitsRuntimeBinding ? state.messages : []
+                let awaitsFreshThreadOpen = freshThreadRuntimes.contains(eventSessionID)
+                slimState.messages = state.isStreaming || awaitsRuntimeBinding || awaitsFreshThreadOpen
+                    ? state.messages : []
                 slimState.isStreaming = state.isStreaming
                 slimState.isSessionReady = state.isSessionReady
                 slimState.approvalQueue = state.approvalQueue
