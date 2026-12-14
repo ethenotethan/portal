@@ -38,4 +38,17 @@ internal struct ChatHomeTests {
         #expect(ChatHomeStore.existingConversation(in: other) == nil)
         #expect(ChatHomeStore.existingConversation(in: other + [home])?.id == home.id)
     }
+
+    @Test internal func homeCandidateUsesRecencyWithADeterministicTieBreak() {
+        let recent = Date(timeIntervalSince1970: 3)
+        let older = Session(id: "older", source: "portal", messageCount: 2,
+                            lastActive: Date(timeIntervalSince1970: 1), gatewayID: "older-runtime")
+        let alpha = Session(id: "alpha", source: "tui", messageCount: 2,
+                            startedAt: recent, gatewayID: "alpha-runtime")
+        let zulu = Session(id: "zulu", source: "portal", messageCount: 2,
+                           lastActive: recent, gatewayID: "zulu-runtime")
+
+        #expect(ChatHomeStore.existingConversation(in: [zulu, older, alpha])?.id == "zulu")
+        #expect(ChatHomeStore.existingConversation(in: [older, alpha])?.id == "alpha")
+    }
 }
