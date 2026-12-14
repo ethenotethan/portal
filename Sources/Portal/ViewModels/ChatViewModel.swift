@@ -1650,12 +1650,11 @@ client.eventStream
             // Otherwise a fast message.complete can stamp a completion time,
             // then this stale resume immediately erases it.
             let latestStateBeforeApply = sessionStates[key]
-            if latestStateBeforeApply?.isStreaming == false {
-                parsedMessages = Self.mergeHistory(
-                    gateway: parsedMessages,
-                    local: latestStateBeforeApply?.messages ?? []
-                )
-            }
+            parsedMessages = Self.mergeSettledResumeHistory(
+                gateway: parsedMessages,
+                latestMessages: latestStateBeforeApply?.messages ?? [],
+                latestIsSettled: latestStateBeforeApply?.isStreaming == false
+            )
             // The resume RPC is async, so more background tokens can have
             // arrived since `beginSwitchToSession` adopted: fold them in before
             // reading the cache, or they are judged stale and thrown away below.
@@ -1699,6 +1698,16 @@ client.eventStream
                     liveState.isSessionReady = true
                     sessionStates[key] = liveState
                 } else {
+                    // A terminal frame can land after the snapshot above but
+                    // before this second state read. Merge that settled state
+                    // now, at the replacement point, or the resumed history
+                    // erases completion-only metadata such as `sentAt`.
+                    let settledState = sessionStates[key]
+                    parsedMessages = Self.mergeSettledResumeHistory(
+                        gateway: parsedMessages,
+                        latestMessages: settledState?.messages ?? [],
+                        latestIsSettled: settledState?.isStreaming == false
+                    )
                     // Carry the session's OWN settings across the resume. This
                     // rebuilt the state from scratch, which wiped the model
                     // badge to "No model" (and silently dropped the session's
@@ -2199,6 +2208,18 @@ client.eventStream
             merged = mergeHistory(gateway: merged, local: memory)
         }
         return merged
+    }
+
+    /// Enrich only from a settled state. A live state owns a streaming shell
+    /// whose identity must survive resume; a completed state owns terminal
+    /// metadata that the persisted gateway snapshot can still lack.
+    nonisolated internal static func mergeSettledResumeHistory(
+        gateway: [ChatMessage],
+        latestMessages: [ChatMessage],
+        latestIsSettled: Bool
+    ) -> [ChatMessage] {
+        guard latestIsSettled else { return gateway }
+        return mergeHistory(gateway: gateway, local: latestMessages)
     }
 
     /// The uncommitted tail of a live turn: the streaming assistant shell plus

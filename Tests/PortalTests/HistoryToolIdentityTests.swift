@@ -154,6 +154,23 @@ internal struct HistoryToolIdentityTests {
         #expect(try #require(merged.first).sentAt == completedAt)
     }
 
+    @Test("Resume replacement re-reads a completion that settled after its first snapshot")
+    internal func resumeReplacementKeepsLateCompletionTimestamp() throws {
+        let completedAt = Date(timeIntervalSince1970: 1_800_000_001)
+        let resumed = ChatMessage(role: .assistant, content: "Finished", sentAt: nil)
+        let completed = ChatMessage(role: .assistant, content: "Finished", sentAt: completedAt)
+
+        let whileStreaming = ChatViewModel.mergeSettledResumeHistory(
+            gateway: [resumed], latestMessages: [completed], latestIsSettled: false
+        )
+        #expect(try #require(whileStreaming.first).sentAt == nil)
+
+        let atReplacement = ChatViewModel.mergeSettledResumeHistory(
+            gateway: whileStreaming, latestMessages: [completed], latestIsSettled: true
+        )
+        #expect(try #require(atReplacement.first).sentAt == completedAt)
+    }
+
     @Test("Tools trailing the transcript still land on the last assistant turn")
     internal func trailingToolsAreFlushed() throws {
         let raw = [assistant("Working"), tool("Read"), tool("Grep")]
