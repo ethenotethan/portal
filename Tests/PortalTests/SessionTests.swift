@@ -241,6 +241,23 @@ internal struct SessionRunEventTests {
             #expect(decoded.status == status)
         }
     }
+
+    @Test("run history retains only the newest 200 events per session")
+    @MainActor
+    internal func boundedPerSessionRetention() throws {
+        let sessionID = "retention-\(UUID().uuidString)"
+        let store = SessionRunHistoryStore.shared
+        store.recordRunStart(sessionID: sessionID)
+        let oldestID = try #require(store.events(for: sessionID).first?.id)
+
+        for _ in 0..<200 {
+            store.recordRunStart(sessionID: sessionID)
+        }
+
+        let retained = store.events(for: sessionID)
+        #expect(retained.count == 200)
+        #expect(!retained.contains { $0.id == oldestID })
+    }
 }
 
 // MARK: - Sessions Filter State Tests
