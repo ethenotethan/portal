@@ -1650,10 +1650,12 @@ client.eventStream
             // Otherwise a fast message.complete can stamp a completion time,
             // then this stale resume immediately erases it.
             let latestStateBeforeApply = sessionStates[key]
-            parsedMessages = Self.mergeHistory(
-                gateway: parsedMessages,
-                local: latestStateBeforeApply?.messages ?? []
-            )
+            if latestStateBeforeApply?.isStreaming == false {
+                parsedMessages = Self.mergeHistory(
+                    gateway: parsedMessages,
+                    local: latestStateBeforeApply?.messages ?? []
+                )
+            }
             // The resume RPC is async, so more background tokens can have
             // arrived since `beginSwitchToSession` adopted: fold them in before
             // reading the cache, or they are judged stale and thrown away below.
