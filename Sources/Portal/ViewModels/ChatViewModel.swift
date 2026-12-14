@@ -1229,8 +1229,17 @@ client.eventStream
             lastLiveEventAt[displayID] = max(last, lastLiveEventAt[displayID] ?? .distantPast)
         }
         guard let orphan = sessionStates.removeValue(forKey: runtimeID) else { return }
-        guard orphan.isStreaming else { return }
         var state = sessionStates[displayID] ?? SessionRuntimeState()
+        if !orphan.isStreaming {
+            // A fast terminal event can settle under the runtime id while the
+            // resume that establishes this mapping is still in flight. Do not
+            // discard that settled state: it owns completion-only metadata such
+            // as sentAt that the persisted resume history may not carry yet.
+            state.messages = Self.mergeHistory(gateway: orphan.messages, local: state.messages)
+            state.isSessionReady = orphan.isSessionReady || state.isSessionReady
+            sessionStates[displayID] = state
+            return
+        }
         log.info("adopting live turn filed under runtime id \(runtimeID) into session \(displayID)")
         let tail = Self.liveTurnTail(of: orphan.messages, streamingID: orphan.streamingMessageID)
         state.messages = Self.appendLiveTurnTail(tail, to: state.messages)
@@ -4737,8 +4746,13 @@ client.eventStream
                 // events. Dropping it after message.start meant the following
                 // tool.start/message.complete could no longer find the message
                 // to stamp or persist. Once complete, the transcript is on disk
-                // and can be released again.
-                slimState.messages = state.isStreaming ? state.messages : []
+                // and can normally be released again. One exception is a
+                // completion under an as-yet-unmapped runtime id while resume is
+                // establishing its stable id: retain that state until the binding
+                // can transfer completion-only metadata such as sentAt.
+                let awaitsRuntimeBinding = pendingResumeKey != nil
+                    && stableSessionByGatewayID[eventSessionID] == nil
+                slimState.messages = state.isStreaming || awaitsRuntimeBinding ? state.messages : []
                 slimState.isStreaming = state.isStreaming
                 slimState.isSessionReady = state.isSessionReady
                 slimState.approvalQueue = state.approvalQueue

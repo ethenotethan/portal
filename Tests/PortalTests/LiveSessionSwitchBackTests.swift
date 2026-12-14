@@ -322,15 +322,17 @@ internal struct LiveSessionSwitchBackTests {
         let vm = ChatViewModel()
         vm.setGatewayClient(backend)
         let sid = "resume-completion-\(UUID().uuidString)"
+        let runtime = "runtime-\(UUID().uuidString)"
+        backend.runtimeIDBySession[sid] = runtime
         backend.historyBySession[sid] = [
             ["role": AnyCodable("user"), "text": AnyCodable("question")],
             ["role": AnyCodable("assistant"), "text": AnyCodable("answer")]
         ]
 
         _ = vm.beginSwitchToSession(key: sid)
-        vm.receiveGatewayEventForTesting(.messageStart, sessionID: sid)
+        vm.receiveGatewayEventForTesting(.messageStart, sessionID: runtime)
         backend.onResume = { _ in
-            vm.receiveGatewayEventForTesting(complete("answer"), sessionID: sid)
+            vm.receiveGatewayEventForTesting(complete("answer"), sessionID: runtime)
         }
 
         let generation = vm.beginSwitchToSession(key: sid)
