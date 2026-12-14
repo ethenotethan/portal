@@ -568,11 +568,6 @@ final class ChatViewModel: ObservableObject {
 
 
     private var gatewayClient: (any AgentBackend)?
-    /// True when the chat pipeline is already driven by `client`. Lets routing
-    /// code (ContentView) avoid a redundant reset+re-subscribe when re-applying
-    /// the same backend — `setGatewayClient` is identity-guarded, but the reset
-    /// that precedes it is not, so callers check identity first.
-    internal func isDriven(by client: any AgentBackend) -> Bool { gatewayClient === client }
     private var sessionID: String?
     private var stableSessionByGatewayID: [String: String] = [:]
     private var gatewayIDByStableSession: [String: String] = [:]
@@ -1234,8 +1229,17 @@ client.eventStream
             lastLiveEventAt[displayID] = max(last, lastLiveEventAt[displayID] ?? .distantPast)
         }
         guard let orphan = sessionStates.removeValue(forKey: runtimeID) else { return }
-        guard orphan.isStreaming else { return }
         var state = sessionStates[displayID] ?? SessionRuntimeState()
+        if !orphan.isStreaming {
+            // A fast terminal event can settle under the runtime id while the
+            // resume that establishes this mapping is still in flight. Do not
+            // discard that settled state: it owns completion-only metadata such
+            // as sentAt that the persisted resume history may not carry yet.
+            state.messages = Self.mergeHistory(gateway: orphan.messages, local: state.messages)
+            state.isSessionReady = orphan.isSessionReady || state.isSessionReady
+            sessionStates[displayID] = state
+            return
+        }
         log.info("adopting live turn filed under runtime id \(runtimeID) into session \(displayID)")
         let tail = Self.liveTurnTail(of: orphan.messages, streamingID: orphan.streamingMessageID)
         state.messages = Self.appendLiveTurnTail(tail, to: state.messages)
@@ -1637,17 +1641,29 @@ client.eventStream
                 log.info("ignoring resume for \(key) superseded while loading local history")
                 return false
             }
-            let parsedMessages: [ChatMessage] = await Task.detached(priority: .userInitiated) {
-                var parsed = Self.parseHistoryMessages(rawMessages)
-                if !parsed.isEmpty, let local = localMessages {
-                    parsed = Self.mergeHistory(gateway: parsed, local: local)
-                }
-                return parsed
+            let inMemoryMessages = cachedBeforeResume?.messages ?? []
+            var parsedMessages: [ChatMessage] = await Task.detached(priority: .userInitiated) {
+                Self.mergeResumeHistory(
+                    gateway: Self.parseHistoryMessages(rawMessages),
+                    disk: localMessages ?? [],
+                    memory: inMemoryMessages
+                )
             }.value
             guard generation == sessionSwitchGeneration else {
                 log.info("ignoring resume for \(key) superseded while merging history")
                 return false
             }
+            // A terminal event can land while session.resume or the detached
+            // parse is in flight. Re-read state after the final await and fold
+            // its metadata into the persisted snapshot before replacing it.
+            // Otherwise a fast message.complete can stamp a completion time,
+            // then this stale resume immediately erases it.
+            let latestStateBeforeApply = sessionStates[key]
+            parsedMessages = Self.mergeSettledResumeHistory(
+                gateway: parsedMessages,
+                latestMessages: latestStateBeforeApply?.messages ?? [],
+                latestIsSettled: latestStateBeforeApply?.isStreaming == false
+            )
             // The resume RPC is async, so more background tokens can have
             // arrived since `beginSwitchToSession` adopted: fold them in before
             // reading the cache, or they are judged stale and thrown away below.
@@ -1691,6 +1707,16 @@ client.eventStream
                     liveState.isSessionReady = true
                     sessionStates[key] = liveState
                 } else {
+                    // A terminal frame can land after the snapshot above but
+                    // before this second state read. Merge that settled state
+                    // now, at the replacement point, or the resumed history
+                    // erases completion-only metadata such as `sentAt`.
+                    let settledState = sessionStates[key]
+                    parsedMessages = Self.mergeSettledResumeHistory(
+                        gateway: parsedMessages,
+                        latestMessages: settledState?.messages ?? [],
+                        latestIsSettled: settledState?.isStreaming == false
+                    )
                     // Carry the session's OWN settings across the resume. This
                     // rebuilt the state from scratch, which wiped the model
                     // badge to "No model" (and silently dropped the session's
@@ -1701,10 +1727,10 @@ client.eventStream
                         messages: parsedMessages,
                         isStreaming: false,
                         isSessionReady: true,
-                        sessionTitle: cachedBeforeResume?.sessionTitle ?? sessionTitle,
-                        responseStyle: cachedBeforeResume?.responseStyle ?? .storedDefault,
-                        currentModel: cachedBeforeResume?.currentModel ?? "",
-                        activeSkills: cachedBeforeResume?.activeSkills ?? []
+                        sessionTitle: latestStateBeforeApply?.sessionTitle ?? cachedBeforeResume?.sessionTitle ?? sessionTitle,
+                        responseStyle: latestStateBeforeApply?.responseStyle ?? cachedBeforeResume?.responseStyle ?? .storedDefault,
+                        currentModel: latestStateBeforeApply?.currentModel ?? cachedBeforeResume?.currentModel ?? "",
+                        activeSkills: latestStateBeforeApply?.activeSkills ?? cachedBeforeResume?.activeSkills ?? []
                     )
                 }
             } else if cachedBeforeResume == nil, ChatHistoryStore.shared.hasLocalMessages(forSession: key) {
@@ -2172,6 +2198,37 @@ client.eventStream
             }
         }
         return merged
+    }
+
+    /// Enrich a resumed gateway transcript from both local snapshots. The disk
+    /// cache can lag a just-completed offscreen turn, while the in-memory state
+    /// already carries its completion timestamp and activity. Applying memory
+    /// last prevents the resume RPC from erasing that newer metadata.
+    nonisolated internal static func mergeResumeHistory(
+        gateway: [ChatMessage],
+        disk: [ChatMessage],
+        memory: [ChatMessage]
+    ) -> [ChatMessage] {
+        var merged = gateway
+        if !merged.isEmpty, !disk.isEmpty {
+            merged = mergeHistory(gateway: merged, local: disk)
+        }
+        if !merged.isEmpty, !memory.isEmpty {
+            merged = mergeHistory(gateway: merged, local: memory)
+        }
+        return merged
+    }
+
+    /// Enrich only from a settled state. A live state owns a streaming shell
+    /// whose identity must survive resume; a completed state owns terminal
+    /// metadata that the persisted gateway snapshot can still lack.
+    nonisolated internal static func mergeSettledResumeHistory(
+        gateway: [ChatMessage],
+        latestMessages: [ChatMessage],
+        latestIsSettled: Bool
+    ) -> [ChatMessage] {
+        guard latestIsSettled else { return gateway }
+        return mergeHistory(gateway: gateway, local: latestMessages)
     }
 
     /// The uncommitted tail of a live turn: the streaming assistant shell plus
@@ -4436,6 +4493,7 @@ client.eventStream
             }
             state.messages[idx].content = payload.text
             state.messages[idx].isStreaming = false
+            if state.messages[idx].sentAt == nil { state.messages[idx].sentAt = Date() }
             state.messages[idx].usage = payload.usage
             state.messages[idx].status = payload.status
             state.messages[idx].attachments = attachments(from: payload.text)
@@ -4688,8 +4746,16 @@ client.eventStream
                 // events. Dropping it after message.start meant the following
                 // tool.start/message.complete could no longer find the message
                 // to stamp or persist. Once complete, the transcript is on disk
-                // and can be released again.
-                slimState.messages = state.isStreaming ? state.messages : []
+                // and can normally be released again. Exceptions are a completion
+                // under an as-yet-unmapped runtime id while resume establishes its
+                // stable id, and a fresh private thread whose async disk save may
+                // still be pending when the user immediately opens it. Retain both
+                // until resume can transfer completion-only metadata such as sentAt.
+                let awaitsRuntimeBinding = pendingResumeKey != nil
+                    && stableSessionByGatewayID[eventSessionID] == nil
+                let awaitsFreshThreadOpen = freshThreadRuntimes.contains(eventSessionID)
+                slimState.messages = state.isStreaming || awaitsRuntimeBinding || awaitsFreshThreadOpen
+                    ? state.messages : []
                 slimState.isStreaming = state.isStreaming
                 slimState.isSessionReady = state.isSessionReady
                 slimState.approvalQueue = state.approvalQueue
@@ -4917,6 +4983,7 @@ client.eventStream
 
             messages[idx].content = payload.text
             messages[idx].isStreaming = false
+            if messages[idx].sentAt == nil { messages[idx].sentAt = Date() }
             messages[idx].usage = payload.usage
             messages[idx].status = payload.status
             finishThinkingTrace(on: &messages[idx], finalReasoning: payload.reasoning)

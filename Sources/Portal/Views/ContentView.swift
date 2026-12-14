@@ -103,7 +103,8 @@ internal struct ContentView: View {
         _cronPoller = StateObject(wrappedValue: CronPoller(graphStore: graphStore))
     }
 
-    var body: some View {
+    // Keep separate type-checking boundaries in the root modifier chain.
+    private var rootContent: some View {
         Group {
             if settings.isConfigured, forumStore.isForumOnly {
                 restrictedMemberSurface
@@ -149,7 +150,10 @@ internal struct ContentView: View {
             handleDeepLink(url)
             return .handled
         })
-        .task {
+    }
+
+    private var connectionContent: some View {
+        rootContent.task {
             if homeScopeInUse != chatHomeScope { resetChatHome() }
             // What the on-device model gets briefed on before a local discussion.
             // Wired here because this is where both view models are owned; read
@@ -206,7 +210,10 @@ internal struct ContentView: View {
                 }
             }
         }
-        .onChange(of: settings.activeGatewayID) { oldID, newID in
+    }
+
+    var body: some View {
+        connectionContent.onChange(of: settings.activeGatewayID) { oldID, newID in
             // User switched gateways: tear down all in-memory state tied to the
             // previous gateway, reconnect the shared client to the new one, and
             // repopulate. Guard against the initial nil→value resolution at
@@ -437,7 +444,7 @@ internal struct ContentView: View {
     }
 
     private var homeHeader: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: homeHeaderSpacing) {
             Button {
                 showProfile = true
             } label: {
@@ -481,9 +488,26 @@ internal struct ContentView: View {
         #if os(iOS)
         .labelStyle(.iconOnly)
         #endif
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, homeHeaderTrailingPadding)
         .frame(minHeight: 52)
         .background(Theme.background)
+    }
+
+    private var homeHeaderTrailingPadding: CGFloat {
+        #if os(iOS)
+        40
+        #else
+        14
+        #endif
+    }
+
+    private var homeHeaderSpacing: CGFloat {
+        #if os(iOS)
+        6
+        #else
+        10
+        #endif
     }
 
     private var profileSheet: some View {
@@ -670,7 +694,10 @@ internal struct ContentView: View {
             Divider()
             Button("Connection Debug", systemImage: "wave.3.right.circle") { showGatewayDebugSheet = true }
         } label: {
-            Label("More", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+            Label("More", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .accessibilityIdentifier("portalMoreButton")
     }
@@ -1024,11 +1051,19 @@ internal struct ContentView: View {
         let gateway: ChatHomeScope
         let connection: UUID
         let sources: [UUID: String]
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.gateway == rhs.gateway && lhs.connection == rhs.connection && lhs.sources == rhs.sources
+        }
     }
 
     private struct ReminderRequest: Equatable {
         let scope: ReminderScope
         let selectedThread: UUID?
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.scope == rhs.scope && lhs.selectedThread == rhs.selectedThread
+        }
     }
 
     private struct ReminderSnapshot {
@@ -1074,24 +1109,23 @@ internal struct ContentView: View {
     }
 
     private var privateChatHome: some View {
-        let scope = chatHomeScope
-        let client = gatewayClientWrapper.clientIdentity
-        let connected = gatewayClientWrapper.isConnected
+        let request = HomeCatalogRequest(scope: chatHomeScope, client: gatewayClientWrapper.clientIdentity,
+                                         connected: gatewayClientWrapper.isConnected)
         return PrivateChatView(persona: displayPersona, roots: threads.roots, selected: selectedThread,
                                reminderCounts: visibleReminders.mapValues { $0.filter(\.isReminder).count },
                                open: openPrivateThread, send: sendPrivateRoot, ownProfile: { showOwnProfile = true },
                                status: privateRootStatus, catalog: homeModelCatalog, model: $homeModel, draft: $homeDraft)
-            .task(id: HomeCatalogRequest(scope: scope, client: client, connected: connected)) {
-                guard connected else { return }
+            .task(id: request) {
+                guard request.connected else { return }
                 let catalog: ModelCatalog?
                 do {
-                    catalog = try await gatewayClientWrapper.homeModelOptions(for: client)
+                    catalog = try await gatewayClientWrapper.homeModelOptions(for: request.client)
                 } catch {
                     log.debug("Private chat model catalog unavailable")
                     catalog = nil
                 }
-                guard !Task.isCancelled, scope == chatHomeScope, scope == homeScopeInUse,
-                      client == gatewayClientWrapper.clientIdentity else { return }
+                guard !Task.isCancelled, request.scope == chatHomeScope, request.scope == homeScopeInUse,
+                      request.client == gatewayClientWrapper.clientIdentity else { return }
                 homeModelCatalog = catalog
             }
     }
