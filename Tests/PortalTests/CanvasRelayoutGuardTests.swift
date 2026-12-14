@@ -263,6 +263,20 @@ internal struct CanvasRelayoutGuardTests {
         )
     }
 
+    @Test("Private chat applies the height guard to each lazy scroll view", arguments: [
+        "roots", "activityPane", "transcript"
+    ])
+    internal func privateChatScrollViewsHaveHeightGuards(_ surface: String) throws {
+        let file = surface == "roots" ? "PrivateChatView.swift" : "PrivateChatThreadView.swift"
+        let source = try Self.source("Views/\(file)")
+        let entry = surface == "roots" ? "ScrollViewReader { proxy in" : "private \(surface == "transcript" ? "var" : "func") \(surface)"
+        let block = try #require(source.components(separatedBy: entry).dropFirst().first)
+        let scrollIndent = String(repeating: " ", count: surface == "roots" ? 20 : 8)
+        let scroll = try #require(block.range(of: "\n\(scrollIndent)\(surface == "activityPane" ? "return " : "")ScrollView {"))
+        let closingBrace = try #require(block[scroll.upperBound...].range(of: "\n\(scrollIndent)}\n"))
+        #expect(block[closingBrace.upperBound...].hasPrefix("\(scrollIndent).frame(minHeight: 0, maxHeight: .infinity)"))
+    }
+
     // MARK: - The transcript is eager
 
     @Test("the canvas transcript is eager, not lazy")

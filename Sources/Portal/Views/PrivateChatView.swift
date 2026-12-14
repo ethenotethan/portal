@@ -25,6 +25,7 @@ internal struct PrivateChatView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { proxy in
+                    // Keep minimum-height queries from measuring the whole lazy root list.
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 20) {
                             ForEach(roots) { root in
@@ -35,6 +36,7 @@ internal struct PrivateChatView: View {
                         .padding(20)
                         .frame(maxWidth: .infinity)
                     }
+                    .frame(minHeight: 0, maxHeight: .infinity)
                     .defaultScrollAnchor(.bottom)
                     .onChange(of: roots.last?.id) { _, id in
                         if let id { proxy.scrollTo(id, anchor: .bottom) }

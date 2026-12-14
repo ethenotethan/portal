@@ -180,6 +180,7 @@ internal struct PrivateChatThreadView: View {
 
     private func activityPane(messages: [ChatMessage], tools: [ToolCallRecord], live: Bool) -> some View {
         let completed = messages.filter { !$0.toolCalls.isEmpty || !$0.attachedRuns.isEmpty }
+        // Guard the scroll view itself; the outer frame only caps the pane's height.
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 Label(live ? "Session is running" : "Recorded session activity",
@@ -212,10 +213,12 @@ internal struct PrivateChatThreadView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(minHeight: 0, maxHeight: .infinity)
         .accessibilityIdentifier("portalThreadSessionActivityPane")
     }
 
     private var transcript: some View {
+        // Match ChatView: don't measure every lazy row to answer a minimum-height query.
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 userRow(root.text, sentAt: root.sentAt, timestampID: "portalRootTimestamp")
@@ -249,6 +252,7 @@ internal struct PrivateChatThreadView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
         }
+        .frame(minHeight: 0, maxHeight: .infinity)
         .defaultScrollAnchor(.bottom)
     }
 
