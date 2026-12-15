@@ -86,4 +86,26 @@ internal struct ChatHistoryStoreTests {
         #expect(corrupt == nil)
         #expect(missing == nil)
     }
+
+    @Test("local session discovery includes only JSON transcripts and returns stable IDs")
+    internal func localSessionDiscoveryFiltersSidecars() throws {
+        let store = ChatHistoryStore.shared
+        let directory = store.sessionsDirectoryForTesting
+        let sessionID = "history-discovery-\(UUID().uuidString)"
+        let transcript = directory.appendingPathComponent("\(sessionID).json")
+        let sidecar = directory.appendingPathComponent("\(sessionID).json.tmp")
+        defer {
+            try? FileManager.default.removeItem(at: transcript)
+            try? FileManager.default.removeItem(at: sidecar)
+        }
+        try Data("[]".utf8).write(to: transcript, options: .atomic)
+        try Data("incomplete".utf8).write(to: sidecar, options: .atomic)
+
+        let discovered = store.localSessionIDs()
+
+        #expect(discovered.contains(sessionID))
+        #expect(!discovered.contains("\(sessionID).json"))
+        #expect(!discovered.contains("\(sessionID).json.tmp"))
+        #expect(store.hasLocalMessages(forSession: sessionID))
+    }
 }
