@@ -27,8 +27,6 @@ struct GatewayCapabilities: Equatable, Sendable {
         ["commitments.push.get_mute", "commitments.push.set_mute"].allSatisfy(capabilityNames.contains)
     }
 
-    internal var supportsCommitmentAssociation: Bool { capabilityNames.contains("commitments.associate") }
-    internal var supportsCommitmentReconciliation: Bool { capabilityNames.contains("commitments.reconcile") }
     var hasImageInput: Bool
     var hasACPImagePrompts: Bool
     var source: Source

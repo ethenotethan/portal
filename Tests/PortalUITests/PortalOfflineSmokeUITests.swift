@@ -130,13 +130,13 @@ internal final class PortalOfflineSmokeUITests: XCTestCase {
         let activityPane = application.descendants(matching: .any)["portalThreadSessionActivityPane"].firstMatch
         let activityScroll = application.scrollViews["portalThreadActivityScroll"].firstMatch
         let activityViewport = activityScroll.exists ? activityScroll : activityPane
-        let unlinkedRun = attachedRun(at: 0, in: activityPane)
+        let unlinkedRun = attachedRun(id: "unlinked-worker", in: activityPane)
         XCTAssertTrue(scroll(activityViewport, to: unlinkedRun), "Unlinked delegated work should be reachable in activity")
         unlinkedRun.tap()
         XCTAssertTrue(application.staticTexts["Unlinked fixture result"].waitForExistence(timeout: 5))
         application.buttons["Done"].tap()
 
-        let linkedRun = attachedRun(at: 1, in: activityPane)
+        let linkedRun = attachedRun(id: "linked-worker", in: activityPane)
         XCTAssertTrue(scroll(activityViewport, to: linkedRun), "Linked delegated work should be reachable in activity")
         linkedRun.tap()
         let child = application.staticTexts["Transcript from the real child"]
@@ -373,8 +373,8 @@ internal final class PortalOfflineSmokeUITests: XCTestCase {
     }
 
     @MainActor
-    private func attachedRun(at index: Int, in activityPane: XCUIElement) -> XCUIElement {
-        activityPane.buttons.element(boundBy: index)
+    private func attachedRun(id: String, in activityPane: XCUIElement) -> XCUIElement {
+        activityPane.buttons["portalAttachedRun-\(id)"]
     }
 
     @MainActor
