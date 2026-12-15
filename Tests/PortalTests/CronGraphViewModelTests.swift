@@ -511,6 +511,21 @@ internal struct CronRunHistoryTests {
         #expect(abs(store.successRate(for: "daily-digest") - 33.333_333) < 0.000_001)
     }
 
+    @Test("history evicts the oldest run after reaching the per-job limit")
+    internal func historyLimitEvictsOldestRun() {
+        let store = CronRunHistoryStore(testing: true)
+        let firstRun = Date(timeIntervalSince1970: 1_700_000_000)
+
+        for offset in 0...500 {
+            store.seedFromJobs([job(lastRunAt: firstRun.addingTimeInterval(Double(offset)))])
+        }
+
+        let records = store.records(for: "daily-digest")
+        #expect(records.count == 500)
+        #expect(records.first?.firedAt == firstRun.addingTimeInterval(1))
+        #expect(records.last?.firedAt == firstRun.addingTimeInterval(500))
+    }
+
     private func record(
         status: String = "ok",
         duration: TimeInterval? = nil
