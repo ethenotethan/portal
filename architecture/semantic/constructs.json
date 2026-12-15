@@ -5323,7 +5323,7 @@
       "summary": "`ArtifactQueryStateStore` is a small `ObservableObject` declared in `ArtifactStore.swift`. It publishes two in-memory dictionaries. `intentStates` maps a `String` slot key to `ArtifactStore.IntentInvocationState`. `queryStates` maps `ArtifactStore.QuerySlot` to `ArtifactStore.QueryState`. Both setters are `fileprivate`, so only code in that file can mutate them, and nothing is persisted."
     },
     {
-      "cited_hash": "82ae505d1b2c1e0c2f562fdadb8dc016700b7fb354551d77b891f28dea43ed30",
+      "cited_hash": "999cd380657cb0453e61ff8779f2e0934bb44bd058bb9158af4d8b6078a9a1dc",
       "evidence": [
         {
           "line": 7,
@@ -5336,22 +5336,42 @@
           "text": "@Published private(set) var capabilities: GatewayCapabilities = .conservativeDefaults"
         },
         {
-          "line": 15,
+          "line": 11,
+          "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+          "text": "@Published internal private(set) var resolvedConnection: UUID?"
+        },
+        {
+          "line": 17,
           "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
           "text": "internal func reset(reason: String = \"No harness connection\") {"
         },
         {
-          "line": 21,
+          "line": 25,
           "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
           "text": "func refresh(using client: GatewayClient) async {"
         },
         {
-          "line": 33,
+          "line": 27,
+          "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+          "text": "guard refreshingConnection != connection else { return }"
+        },
+        {
+          "line": 31,
+          "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+          "text": "guard refreshingConnection == connection else { return }"
+        },
+        {
+          "line": 34,
+          "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+          "text": "guard client.connectionInstanceID == connection else { return }"
+        },
+        {
+          "line": 42,
           "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
           "text": "log.notice(\"gateway capabilities resolved: \\(resolved.diagnosticSummary, privacy: .public)\")"
         },
         {
-          "line": 35,
+          "line": 44,
           "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
           "text": "if case .fallback(let reason) = resolved.source {"
         }
@@ -5374,15 +5394,11 @@
       },
       "key": "store:chat-state:GatewayCapabilitiesStore",
       "kind": "store",
-      "model": "anthropic/claude-opus-5.5",
-      "open_questions": [
-        "The excerpts do not show who calls `refresh(using:)` or `reset(reason:)`, so `writers` and `written_when` are left unset.",
-        "Whether capabilities are re-fetched on gateway switch or reconnect is not visible.",
-        "`conservativeDefaults` and `.fallback(reason:)` are not shown, so what the fallback disables is unsettled."
-      ],
+      "model": "manual",
+      "open_questions": [],
       "purpose": "This purpose is inferred from the code, since `docs/NAMING-COLLISIONS.md` calls the store undocumented. Portal targets Harness gateways, which differ in what they support. One observable answer lets the UI offer only features this gateway has, such as image input, instead of failing mid-action. Its comments say the logged summary is the first thing to check when a feature is missing.",
-      "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
-      "summary": "`GatewayCapabilitiesStore` is an `ObservableObject` holding the negotiated `GatewayCapabilities` in memory, starting from `conservativeDefaults`. `refresh(using:)` skips overlapping refreshes, asks a `GatewayClient` for capabilities, publishes them, logs a summary and records any fallback reason in `lastRefreshError`. `reset(reason:)` installs a fallback set."
+      "source_revision": "a887f665bd72c135233d5fcdb4cddeb0e1af074c",
+      "summary": "`GatewayCapabilitiesStore` publishes negotiated capabilities and the connection that resolved them. `refresh(using:)` coalesces refreshes for the same connection and only publishes a result if its connection is still current. `reset(reason:)` clears connection tracking and installs fallback capabilities."
     },
     {
       "cited_hash": "e7586db0bf56bb00854acb57fae8d929244d29dd488a2c1365766230bde06c1b",

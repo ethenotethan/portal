@@ -334,7 +334,7 @@ async def desktop_main(derived_data):
             "-destination", "platform=macOS", "-parallel-testing-enabled", "NO",
             "-derivedDataPath", str(derived_data or output / "DerivedData"),
             "-resultBundlePath", str(output / "DesktopChat.xcresult"),
-            "-only-testing:PortalMacUITests/PrivateDesktopChatUITests",
+            "-only-testing:PortalMacUITests/PrivateDesktopChatUITests/testSentBlockOpensThreadAndLayoutKeepsBothDrafts",
             "PORTAL_MAC_BUNDLE_ID=com.ethenotethan.Portal.macOS.desktopchatreplay",
             "DEVELOPMENT_TEAM=", "CODE_SIGN_IDENTITY=-", "test", cwd=ROOT, env=env,
         )

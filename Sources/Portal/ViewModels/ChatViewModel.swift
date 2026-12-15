@@ -2150,7 +2150,7 @@ client.eventStream
             // No safe join for a divergent refresh; retain the in-memory turn.
             return local
         }
-        return Array(prefix) + gateway.dropFirst(boundary + 1) + streaming
+        return Array(prefix) + Array(gateway.dropFirst(boundary + 1)) + streaming
     }
 
     /// Parse gateway history messages into ChatMessage array.

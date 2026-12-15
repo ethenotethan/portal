@@ -8953,12 +8953,17 @@
       "trigger": "trigger-4cd5ac43ab3d"
     },
     {
-      "cited_hash": "9a3233dd7058e37afa1f51b3e538b0373ad51dbf484626bbbaeee710af2c4ee9",
+      "cited_hash": "187583fa65ef2f57ca5ddfb39370e93401ca24c6627c988537cd69f88a43bca7",
       "evidence": [
         {
           "line": 8,
           "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
           "text": "@Published private(set) var capabilities: GatewayCapabilities = .conservativeDefaults"
+        },
+        {
+          "line": 17,
+          "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+          "text": "internal func reset(reason: String = \"No harness connection\") {"
         },
         {
           "line": 78,
@@ -8989,10 +8994,10 @@
       "id": "settings-open-page",
       "interaction": "page appears",
       "journey": "page",
-      "model": "us.anthropic.claude-fable-5-1",
-      "outcome": "Settings is shown. If the gateway supports restart, a Restart section appears with an enabled Restart Gateway button and no status line; otherwise the section is hidden.",
+      "model": "manual",
+      "outcome": "Settings is shown. If the negotiated capabilities support restart, a Restart section appears with no status line; the button is enabled when a client is available. Otherwise the section is hidden.",
       "page": "settings",
-      "source_revision": "2b9dd0f9d176ab2fbddf65b4afc9f852c480bc0a",
+      "source_revision": "a887f665bd72c135233d5fcdb4cddeb0e1af074c",
       "stale": false,
       "steps": [
         {
@@ -9041,12 +9046,17 @@
               "text": "@Published private(set) var capabilities: GatewayCapabilities = .conservativeDefaults"
             },
             {
+              "line": 17,
+              "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+              "text": "internal func reset(reason: String = \"No harness connection\") {"
+            },
+            {
               "line": 24,
               "path": "Sources/Portal/Views/GatewayRestartSection.swift",
               "text": "if capabilitiesStore.capabilities.supportsGatewayRestart {"
             }
           ],
-          "detail": "The whole section body is wrapped in `if capabilitiesStore.capabilities.supportsGatewayRestart`. When the capability is absent nothing in this section is drawn.\n\n`GatewayCapabilitiesStore` starts its published `capabilities` at `.conservativeDefaults`, and `reset(reason:)` drops it to `.fallback(reason:)` with `lastRefreshError` cleared. Nothing here is persisted; the store is in-memory state the controller is later handed as `capabilities: GatewayCapabilitiesStore?`.",
+          "detail": "The section renders only when `capabilitiesStore.capabilities.supportsGatewayRestart` is true. The in-memory store starts with conservative defaults. `reset(reason:)` clears connection tracking and installs fallback capabilities.",
           "from": "caller:operations-state:GatewayRestartController",
           "note": "The section renders only if the negotiated capabilities say the gateway supports restart",
           "relation": "uses",
@@ -9058,7 +9068,7 @@
       "trigger": "trigger-1dfdf43dca85"
     },
     {
-      "cited_hash": "aeb2e386c0e5d657a57dbdbab235173384567a606e6c82591bc0e4d77d231880",
+      "cited_hash": "74b039aa59baa1a8cd6c889c2a3a8fe9ce3ac656e04684fb6282bb6803d7b739",
       "evidence": [
         {
           "line": 48,
@@ -9101,12 +9111,27 @@
           "text": "throw GatewayError.rpcError(JSONRPCError(code: error.code, message: error.message))"
         },
         {
-          "line": 26,
+          "line": 27,
+          "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+          "text": "guard refreshingConnection != connection else { return }"
+        },
+        {
+          "line": 30,
           "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
           "text": "let resolved = await client.capabilities()"
         },
         {
-          "line": 35,
+          "line": 31,
+          "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+          "text": "guard refreshingConnection == connection else { return }"
+        },
+        {
+          "line": 34,
+          "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+          "text": "guard client.connectionInstanceID == connection else { return }"
+        },
+        {
+          "line": 44,
           "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
           "text": "if case .fallback(let reason) = resolved.source {"
         },
@@ -9169,10 +9194,10 @@
       "id": "settings-restart-gateway",
       "interaction": "Restart Gateway button, then Restart in the confirmation dialog",
       "journey": "page",
-      "model": "us.anthropic.claude-fable-5-1",
+      "model": "manual",
       "outcome": "The button shows Restarting\u2026 with a spinner, then a status line reports success, unsupported, or a failure reason such as the gateway not returning in time.",
       "page": "settings",
-      "source_revision": "2b9dd0f9d176ab2fbddf65b4afc9f852c480bc0a",
+      "source_revision": "a887f665bd72c135233d5fcdb4cddeb0e1af074c",
       "stale": false,
       "steps": [
         {
@@ -9354,12 +9379,27 @@
         {
           "cites": [
             {
-              "line": 26,
+              "line": 27,
+              "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+              "text": "guard refreshingConnection != connection else { return }"
+            },
+            {
+              "line": 30,
               "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
               "text": "let resolved = await client.capabilities()"
             },
             {
-              "line": 35,
+              "line": 31,
+              "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+              "text": "guard refreshingConnection == connection else { return }"
+            },
+            {
+              "line": 34,
+              "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
+              "text": "guard client.connectionInstanceID == connection else { return }"
+            },
+            {
+              "line": 44,
               "path": "Sources/Portal/ViewModels/GatewayCapabilitiesStore.swift",
               "text": "if case .fallback(let reason) = resolved.source {"
             },
@@ -9369,7 +9409,7 @@
               "text": "await capabilities?.refresh(using: client)"
             }
           ],
-          "detail": "Because the gateway may now be running different code, the controller awaits `capabilities?.refresh(using: client)` and only then sets `phase = .succeeded`.\n\n`refresh(using:)` refuses to overlap: it returns early if `isRefreshing`, otherwise sets it true with a `defer` to clear it. It awaits `client.capabilities()`, publishes the result into `capabilities`, and logs `resolved.diagnosticSummary` at notice level. If `resolved.source` is `.fallback(let reason)` it records `lastRefreshError = reason`; otherwise it clears it.",
+          "detail": "After the gateway returns, the controller awaits `capabilities?.refresh(using: client)` before setting `phase = .succeeded`. The store skips a duplicate refresh for the same connection. After awaiting `client.capabilities()`, it publishes only if the refresh has not been superseded and the connection instance still matches. For a published fallback it records the reason in `lastRefreshError`; otherwise it clears that error.",
           "from": "caller:operations-state:GatewayRestartController",
           "note": "Once the gateway is back, capabilities are re-negotiated and the phase becomes succeeded",
           "relation": "uses",

@@ -96,9 +96,8 @@ internal final class PrivateDesktopChatUITests: XCTestCase {
 
     @MainActor
     internal func testSentBlockOpensThreadAndLayoutKeepsBothDrafts() throws {
-        guard let endpoint = ProcessInfo.processInfo.environment["PORTAL_DESKTOP_CHAT_FIXTURE_URL"] else {
-            throw XCTSkip("Run scripts/verify-chat-home-ui.py --macos on an unlocked Mac")
-        }
+        let endpoint = try XCTUnwrap(ProcessInfo.processInfo.environment["PORTAL_DESKTOP_CHAT_FIXTURE_URL"],
+                                    "Run scripts/verify-chat-home-ui.py --macos on an unlocked Mac")
         XCTAssertEqual(URL(string: endpoint)?.host, "127.0.0.1")
         let app = XCUIApplication()
         app.launchArguments = ["--uitest"]
