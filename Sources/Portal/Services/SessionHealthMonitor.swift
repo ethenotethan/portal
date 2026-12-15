@@ -218,20 +218,20 @@ internal final class SessionHealthMonitor: @unchecked Sendable {
         if !findings.isEmpty {
             let allowed = locked { rateLimiter.allow(now: now()) }
             if allowed {
-                _ = await writeBundle(trigger: "degraded state detected", findings: findings.map(\.description), reading: nil)
+                _ = await writeBundle(trigger: "degraded state detected", findings: findings.map(\.description))
             } else {
                 healthLog.warning("degraded state persists (\(findings.map(\.description).joined(separator: "; "))); bundle rate-limited")
             }
         }
         if launchCapture {
-            _ = await writeBundle(trigger: "\(Self.captureOnLaunchArgument) launch argument", findings: [], reading: nil)
+            _ = await writeBundle(trigger: "\(Self.captureOnLaunchArgument) launch argument", findings: [])
         }
     }
 
     /// A bundle now, regardless of the rate limiter: the user asked.
     @discardableResult
     internal func captureNow(trigger: String = "manual capture") async -> URL? {
-        await writeBundle(trigger: trigger, findings: [], reading: nil)
+        await writeBundle(trigger: trigger, findings: [])
     }
 
     internal func recentSamples() -> [SessionHealthSample] {
@@ -281,7 +281,7 @@ internal final class SessionHealthMonitor: @unchecked Sendable {
 
     // MARK: - Bundles
 
-    private func writeBundle(trigger: String, findings: [String], reading: SessionHealthMainActorReading?) async -> URL? {
+    private func writeBundle(trigger: String, findings: [String]) async -> URL? {
         let (deps, series) = locked { (dependencies, samples) }
         let main = await MainActor.run { deps.readMainActor() }
         let contents = DiagnosticBundleWriter.Contents(
