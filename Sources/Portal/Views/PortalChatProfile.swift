@@ -53,7 +53,7 @@ internal struct PortalOwnChatProfile: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Label("You", systemImage: "person.crop.circle.fill").font(.title2.bold())
-            Text("This is how your messages appear in private chat.")
+            Text("This is how your messages appear in Chat.")
                 .foregroundStyle(.secondary)
         }
         .padding(24)

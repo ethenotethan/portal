@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import time
 import uuid
@@ -26,6 +27,10 @@ FOLLOW_UP_REPLY = "Fixture received your follow-up"
 
 
 class ChatFixture:
+    message, reply = MESSAGE, REPLY
+    follow_up, follow_up_reply = FOLLOW_UP, FOLLOW_UP_REPLY
+    include_workers = True
+
     def __init__(self):
         self.key = "20260101_000000_" + uuid.uuid4().hex[:8]
         self.runtime = uuid.uuid4().hex[:12]
@@ -48,13 +53,13 @@ class ChatFixture:
                 result = {}
                 error = None
                 if method == "session.list":
-                    result = {"sessions": [{"id": self.key, "title": MESSAGE, "source": "tui",
+                    result = {"sessions": [{"id": self.key, "title": self.message, "source": "tui",
                                             "message_count": len(self.history)}] if self.history else []}
                 elif method == "session.create":
                     self.creates += 1
                     result = {"session_id": self.runtime, "session_key": self.key}
                 elif method == "session.title":
-                    result = {"title": MESSAGE, "session_key": self.key}
+                    result = {"title": self.message, "session_key": self.key}
                 elif method == "session.resume":
                     self.resumes.append(params.get("session_id"))
                     if params.get("session_id") == self.key:
@@ -68,13 +73,17 @@ class ChatFixture:
                 elif method == "prompt.submit":
                     received = (params.get("session_id"), params.get("text"))
                     self.prompts.append(received)
-                    if received == (self.runtime, MESSAGE):
-                        self.history.extend([{"role": "user", "text": MESSAGE}, {"role": "assistant", "text": REPLY}])
-                    elif received == (self.runtime, FOLLOW_UP):
-                        self.history.extend([{"role": "user", "text": FOLLOW_UP},
-                                             {"role": "assistant", "text": FOLLOW_UP_REPLY}])
+                    if received == (self.runtime, self.message):
+                        answer = self.reply
+                    elif received == (self.runtime, self.follow_up):
+                        answer = self.follow_up_reply
                     else:
                         error = "Wrong prompt or conversation"
+                    if not error:
+                        self.history.append({"role": "user", "text": received[1]})
+                        if received[1] == self.message:
+                            self.history.append({"role": "tool", "name": "read_file"})
+                        self.history.append({"role": "assistant", "text": answer})
                 envelope = {"jsonrpc": "2.0", "id": request["id"]}
                 if error:
                     envelope["error"] = {"code": -32000, "message": error}
@@ -82,23 +91,30 @@ class ChatFixture:
                     envelope["result"] = result
                 await ws.send(json.dumps(envelope))
                 if method == "prompt.submit" and not error:
-                    events = (
-                        ("message.start", {}),
+                    tools = (
+                        ("tool.start", {"tool_id": "fixture-read", "name": "read_file"}),
+                        ("tool.complete", {"tool_id": "fixture-read", "summary": "Read fixture notes",
+                                           "duration_seconds": 0.2}),
+                    ) if received[1] == self.message else ()
+                    workers = (
                         ("subagent.spawn_requested", {"subagent_id": "unlinked-worker", "goal": "Unlinked fixture run"}),
                         ("subagent.complete", {"subagent_id": "unlinked-worker", "summary": "Unlinked fixture result"}),
                         ("subagent.start", {"subagent_id": "linked-worker", "goal": "Linked fixture run"}),
                         ("subagent.complete", {"subagent_id": "linked-worker", "child_session_id": self.child_key}),
-                        ("message.complete", {"text": REPLY, "status": "complete"}),
-                    ) if received[1] == MESSAGE else (
-                        ("message.start", {}),
-                        ("message.complete", {"text": FOLLOW_UP_REPLY, "status": "complete"}),
-                    )
+                    ) if self.include_workers and received[1] == self.message else ()
+                    events = (("message.start", {}), *tools, *workers, ("message.complete", {"text": answer, "status": "complete"}))
                     for event, payload in events:
                         await ws.send(json.dumps({"jsonrpc": "2.0", "method": "event", "params": {
                             "type": event, "session_id": self.runtime, "payload": payload}}))
         except ConnectionClosed:
             # XCTest terminates the app between the send and resume assertions.
             pass
+
+
+class DesktopChatFixture(ChatFixture):
+    message, reply = "Plan a quiet weekend.\nInclude a walk and a picnic.", "Start with the park."
+    follow_up, follow_up_reply = "Bring a blanket.\nAnd some fruit.", "The picnic is packed."
+    include_workers = False
 
 
 class BusyThreadFixture(ChatFixture):
@@ -249,6 +265,7 @@ async def main():
     parser.add_argument("--serve-private-ux", action="store_true", help="Serve the interactive loopback-only fixture")
     parser.add_argument("--derived-data", type=Path)
     parser.add_argument("--busy-only", action="store_true", help="Run the mid-turn steer/queue scenario")
+    parser.add_argument("--macos", action="store_true", help="Run desktop chat on an unlocked Mac")
     args = parser.parse_args()
     if args.serve_private_ux:
         async with serve(PrivateUXFixture().handle, "127.0.0.1", 0, process_request=require_upgrade) as server:
@@ -256,8 +273,13 @@ async def main():
             print(f"ws://127.0.0.1:{port}/v1/ws", flush=True)
             await asyncio.Future()
         return
+    if args.macos:
+        if args.busy_only or args.simulator_udid:
+            parser.error("--macos does not use the simulator or busy-thread scenario")
+        await desktop_main(args.derived_data)
+        return
     if not args.simulator_udid:
-        parser.error("simulator_udid is required unless --serve-private-ux is used")
+        parser.error("simulator_udid is required unless --macos or --serve-private-ux is used")
     fixture = BusyThreadFixture() if args.busy_only else ChatFixture()
     output = Path(tempfile.mkdtemp(prefix="portal-chat-home-"))
     async with serve(fixture.handle, "127.0.0.1", 0, process_request=require_upgrade) as server:
@@ -293,6 +315,35 @@ async def main():
         raise SystemExit("Chat home acceptance failed")
     if child_resumes != 1 or set(fixture.resumes) != {fixture.key, fixture.child_key}:
         raise SystemExit("Attached run must resume the stable child key, never a worker or runtime ID")
+
+
+async def desktop_main(derived_data):
+    # XCUITest drives real mouse and keyboard events. Do not try to unlock or
+    # take over an active user's regular Portal process.
+    console = subprocess.check_output(["ioreg", "-n", "Root", "-d", "1"], text=True)
+    if 'CGSSessionScreenIsLocked"=Yes' in console:
+        raise SystemExit("Desktop UI replay requires an unlocked macOS console")
+    fixture = DesktopChatFixture()
+    output = Path(tempfile.mkdtemp(prefix="portal-desktop-chat-"))
+    print(f"Results: {output}", flush=True)
+    async with serve(fixture.handle, "127.0.0.1", 0, process_request=require_upgrade) as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        env = {**os.environ, "TEST_RUNNER_PORTAL_DESKTOP_CHAT_FIXTURE_URL": f"ws://127.0.0.1:{port}/v1/ws"}
+        proc = await asyncio.create_subprocess_exec(
+            "xcodebuild", "-project", "Portal.xcodeproj", "-scheme", "Portal",
+            "-destination", "platform=macOS", "-parallel-testing-enabled", "NO",
+            "-derivedDataPath", str(derived_data or output / "DerivedData"),
+            "-resultBundlePath", str(output / "DesktopChat.xcresult"),
+            "-only-testing:PortalMacUITests/PrivateDesktopChatUITests/testSentBlockOpensThreadAndLayoutKeepsBothDrafts",
+            "PORTAL_MAC_BUNDLE_ID=com.ethenotethan.Portal.macOS.desktopchatreplay",
+            "DEVELOPMENT_TEAM=", "CODE_SIGN_IDENTITY=-", "test", cwd=ROOT, env=env,
+        )
+        status = await proc.wait()
+    expected = [(fixture.runtime, fixture.message), (fixture.runtime, fixture.follow_up)]
+    if status or fixture.creates != 1 or fixture.prompts != expected or set(fixture.resumes) != {fixture.key}:
+        raise SystemExit(f"Desktop acceptance failed: xcodebuild={status}, creates={fixture.creates}, "
+                         f"submissions={len(fixture.prompts)}, resumes={len(fixture.resumes)}")
+    print("Desktop acceptance: two multiline submissions to one runtime, opened by stable session key")
 
 
 if __name__ == "__main__":

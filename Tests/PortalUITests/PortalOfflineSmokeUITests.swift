@@ -1,8 +1,8 @@
 import XCTest
 
-final class PortalOfflineSmokeUITests: XCTestCase {
+internal final class PortalOfflineSmokeUITests: XCTestCase {
     @MainActor
-    func testConfiguredLaunchOpensChatWithOptionalNavigation() {
+    internal func testConfiguredLaunchOpensChatWithOptionalNavigation() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--uitest"]
@@ -15,6 +15,18 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(profile.waitForExistence(timeout: 15))
         XCTAssertTrue(app.descendants(matching: .any)["portalFirstMessage"].firstMatch.exists)
         XCTAssertFalse(app.tabBars.firstMatch.exists)
+        app.buttons["portalChatSearchButton"].tap()
+        let searchField = app.textFields["portalChatSearchField"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+        searchField.tap()
+        searchField.typeText("no-such-thread")
+        XCTAssertTrue(app.staticTexts["No matching threads"].exists)
+        app.buttons["portalChatSearchClear"].tap()
+        XCTAssertTrue(searchField.waitForNonExistence(timeout: 5))
+        app.buttons["portalChatSearchButton"].tap()
+        XCTAssertTrue(app.staticTexts["Enter a keyword to find a thread."].waitForExistence(timeout: 5))
+        app.buttons["portalChatSearchDone"].tap()
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
         profile.tap()
         XCTAssertTrue(app.staticTexts["Your assistant in Portal"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
@@ -39,7 +51,7 @@ final class PortalOfflineSmokeUITests: XCTestCase {
     }
 
     @MainActor
-    func testOnboardingRendersWithoutGatewaySecrets() throws {
+    internal func testOnboardingRendersWithoutGatewaySecrets() throws {
         continueAfterFailure = false
 
         let app = XCUIApplication()
@@ -102,20 +114,30 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         )
         let activity = application.buttons["portalThreadSessionActivity"]
         XCTAssertTrue(activity.waitForExistence(timeout: 5))
-        XCTAssertFalse(application.staticTexts["Recorded session activity"].exists)
+        XCTAssertEqual(activity.label, "Session activity")
+        XCTAssertEqual(activity.value as? String, "Collapsed")
+        XCTAssertFalse(application.staticTexts["Activity"].exists)
+        let flamechart = application.descendants(matching: .any)["portalThreadActivityFlamechart"].firstMatch
+        XCTAssertFalse(flamechart.exists)
         activity.tap()
-        XCTAssertTrue(application.staticTexts["Recorded session activity"].waitForExistence(timeout: 5))
+        XCTAssertTrue(flamechart.waitForExistence(timeout: 5))
+        XCTAssertTrue(application.staticTexts["Activity"].exists)
+        XCTAssertFalse(application.staticTexts["Agent Thought Graph"].exists)
+        XCTAssertEqual(activity.value as? String, "Expanded")
+        XCTAssertTrue(application.staticTexts["1 tools"].exists)
         XCTAssertTrue(application.descendants(matching: .any)["portalThreadReply"].firstMatch.exists)
 
-        let activityPane = application.scrollViews["portalThreadSessionActivityPane"]
+        let activityPane = application.descendants(matching: .any)["portalThreadSessionActivityPane"].firstMatch
+        let activityScroll = application.scrollViews["portalThreadActivityScroll"].firstMatch
+        let activityViewport = activityScroll.exists ? activityScroll : activityPane
         let unlinkedRun = attachedRun(at: 0, in: activityPane)
-        XCTAssertTrue(scroll(activityPane, to: unlinkedRun), "Unlinked delegated work should be reachable in activity")
+        XCTAssertTrue(scroll(activityViewport, to: unlinkedRun), "Unlinked delegated work should be reachable in activity")
         unlinkedRun.tap()
         XCTAssertTrue(application.staticTexts["Unlinked fixture result"].waitForExistence(timeout: 5))
         application.buttons["Done"].tap()
 
         let linkedRun = attachedRun(at: 1, in: activityPane)
-        XCTAssertTrue(scroll(activityPane, to: linkedRun), "Linked delegated work should be reachable in activity")
+        XCTAssertTrue(scroll(activityViewport, to: linkedRun), "Linked delegated work should be reachable in activity")
         linkedRun.tap()
         let child = application.staticTexts["Transcript from the real child"]
         XCTAssertTrue(child.waitForExistence(timeout: 10), "A linked run should open the child conversation")
@@ -137,8 +159,28 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         thread.tap()
         XCTAssertTrue(application.staticTexts["Fixture received your follow-up"].waitForExistence(timeout: 30))
         XCTAssertTrue(activity.waitForExistence(timeout: 5))
+        activity.tap()
+        XCTAssertTrue(flamechart.waitForExistence(timeout: 5), "Activity should replay gateway tool history")
+        XCTAssertTrue(application.staticTexts["1 tools"].exists)
+        activity.tap()
         XCTAssertEqual(application.staticTexts.matching(identifier: "Portal follow-up fixture").count, 1)
         XCTAssertEqual(application.staticTexts.matching(identifier: "Portal first message fixture").count, 1)
+
+        application.buttons["portalCloseThread"].tap()
+        firstComposer.tap()
+        firstComposer.typeText("Unsent draft stays here")
+        application.buttons["portalChatSearchButton"].tap()
+        let searchField = application.textFields["portalChatSearchField"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+        searchField.tap()
+        searchField.typeText("received your FOLLOW-UP")
+        let match = application.buttons["portalChatSearchResult"].firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        match.tap()
+        XCTAssertTrue(application.staticTexts["Fixture received your follow-up"].waitForExistence(timeout: 15))
+        XCTAssertFalse(flamechart.exists)
+        application.buttons["portalCloseThread"].tap()
+        XCTAssertEqual(firstComposer.value as? String, "Unsent draft stays here")
     }
 
     @MainActor
@@ -148,7 +190,7 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertEqual(URL(string: endpoint)?.host, "127.0.0.1")
         let app = XCUIApplication()
         app.launchArguments = ["--uitest"]
-        app.launchEnvironment = ["PORTAL_GATEWAY_URL": endpoint, "PORTAL_API_KEY": "",
+        app.launchEnvironment = ["PORTAL_GATEWAY_URL": endpoint, "PORTAL_API_KEY": "synthetic-portal-key",
                                  "PORTAL_REMINDER_FIXTURE_ROOTS": "1"]
         app.launch()
         dismissNotificationPromptIfNeeded()
@@ -175,6 +217,15 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertEqual(progress.count, 1)
         XCTAssertEqual(progress.firstMatch.label, "The synthetic timer tests passed.")
         XCTAssertEqual(app.staticTexts["portalThreadProgressLabel"].label, "Progress Update")
+        let linked = app.buttons["portalLinkedCommitment"]
+        XCTAssertTrue(linked.waitForExistence(timeout: 10))
+        linked.tap()
+        let resume = app.buttons["commitmentResume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        let desiredResult = app.staticTexts["commitmentDesiredResult"]
+        XCTAssertEqual(desiredResult.label, "Build a verified synthetic timer")
+        resume.tap()
+        XCTAssertTrue(app.staticTexts["portalThreadCommitment"].waitForExistence(timeout: 10))
         let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         evidence.name = "source-thread-progress-and-attention"
         evidence.lifetime = .keepAlways
@@ -184,6 +235,9 @@ final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["portalThreadSessionActivity"].waitForExistence(timeout: 20))
         XCTAssertFalse(reminders.firstMatch.exists)
         XCTAssertFalse(progress.firstMatch.exists)
+        let siblingCommitment = app.staticTexts["portalThreadCommitment"]
+        XCTAssertTrue(siblingCommitment.waitForExistence(timeout: 10))
+        XCTAssertEqual(siblingCommitment.label, "Review a separate synthetic task")
         app.terminate()
 
         app.launch()
@@ -227,6 +281,9 @@ final class PortalOfflineSmokeUITests: XCTestCase {
                                                     "commitmentRow-", "Build a verified synthetic timer")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 25))
         row.tap()
+        let resume = app.buttons["commitmentResume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        resume.tap()
         XCTAssertTrue(app.staticTexts["portalThreadCommitment"].waitForExistence(timeout: 15))
         XCTAssertTrue(follow.waitForExistence(timeout: 20), app.debugDescription)
         func expectButton(_ button: XCUIElement, _ label: String) {

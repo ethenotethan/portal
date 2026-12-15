@@ -38,12 +38,38 @@ internal struct SessionTurn: Identifiable {
     }
 }
 
+/// A scoped projection that never consumes the reasoning or subagent snapshots.
+internal struct PrivateThreadActivity {
+    internal let messages: [ChatMessage]
+    internal let tools: [ToolCallRecord]
+    internal let streamingMessageID: UUID?
+    internal let live: Bool
+
+    @MainActor
+    internal var graph: (turns: [SessionTurn], liveTurnID: UUID?) {
+        let recorded = SessionTurnBuilder.memoizedTurns(from: messages, toolActivityOnly: true)
+        var turns = recorded.filter { !$0.nodes.isEmpty }
+        guard live, let streamingMessageID else { return (turns, nil) }
+        let runs = messages.first { $0.id == streamingMessageID }?.attachedRuns ?? []
+        let sortedTools = tools.sorted {
+            ($0.startedAt ?? .distantPast, $0.id) < ($1.startedAt ?? .distantPast, $1.id)
+        }
+        let workers = SessionTurnBuilder.workerNodes(runs: runs, tools: sortedTools)
+        guard !tools.isEmpty || !workers.isEmpty else { return (turns, nil) }
+        turns.append(SessionTurn(id: streamingMessageID, index: recorded.count + 1, prompt: "Current turn",
+                                 replyPreview: "", nodes: ThoughtGraphLayoutEngine.composeTimeline(tools: sortedTools, agentNodes: workers),
+                                 compactions: [], skills: [],
+                                 toolCount: sortedTools.count + workers.filter { !$0.isAgent }.count, toolsOnly: workers.isEmpty))
+        return (turns, streamingMessageID)
+    }
+}
+
 internal enum SessionTurnBuilder {
     /// Split a transcript into per-turn graphs. Each assistant message is one
     /// turn; the nearest preceding user message supplies the prompt label.
     /// MainActor-isolated because `composeTimeline` is (it lives on the engine).
     @MainActor
-    internal static func turns(from messages: [ChatMessage]) -> [SessionTurn] {
+    internal static func turns(from messages: [ChatMessage], toolActivityOnly: Bool = false) -> [SessionTurn] {
         var turns: [SessionTurn] = []
         var pendingPrompt = ""
         var pendingSkills: [TurnSkillRecord] = []
@@ -55,15 +81,17 @@ internal enum SessionTurnBuilder {
                 pendingPrompt = message.content
                 pendingSkills = message.skills
             case .assistant:
+                if toolActivityOnly && message.isStreaming { continue }
                 // Skip empty assistant turns (no tools, no reply) — nothing to graph.
-                guard !message.toolCalls.isEmpty
-                    || message.graphSnapshot?.isEmpty == false
+                let snapshot = toolActivityOnly ? nil : message.graphSnapshot
+                let workers = toolActivityOnly ? workerNodes(runs: message.attachedRuns, tools: message.toolCalls) : []
+                guard !message.toolCalls.isEmpty || !workers.isEmpty
+                    || snapshot?.isEmpty == false
                     || !message.content.isEmpty else { continue }
                 turnIndex += 1
-                let snapshot = message.graphSnapshot
                 let nodes = ThoughtGraphLayoutEngine.composeTimeline(
                     tools: message.toolCalls.sorted { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) },
-                    agentNodes: snapshot?.agentNodes ?? [],
+                    agentNodes: toolActivityOnly ? workers : snapshot?.agentNodes ?? [],
                     reasoningNodes: snapshot?.reasoningNodes ?? []
                 )
                 turns.append(SessionTurn(
@@ -77,9 +105,9 @@ internal enum SessionTurnBuilder {
                     // agent-loaded). Fall back to the prompt's attached-only set
                     // for a turn interrupted before it completed, which never got
                     // stamped.
-                    skills: message.skills.isEmpty ? pendingSkills : message.skills,
-                    toolCount: message.toolCalls.count,
-                    toolsOnly: snapshot == nil || snapshot?.isEmpty == true
+                    skills: toolActivityOnly ? [] : (message.skills.isEmpty ? pendingSkills : message.skills),
+                    toolCount: message.toolCalls.count + workers.filter { !$0.isAgent }.count,
+                    toolsOnly: workers.isEmpty && (snapshot == nil || snapshot?.isEmpty == true)
                 ))
                 pendingPrompt = ""
                 pendingSkills = []
@@ -88,12 +116,46 @@ internal enum SessionTurnBuilder {
         return turns
     }
 
+    /// Project only observations recorded on this assistant message. A cold
+    /// locator without lifecycle evidence is a card, not a measured run.
+    internal static func workerNodes(runs: [AttachedRun], tools: [ToolCallRecord]) -> [ThoughtGraphNode] {
+        let observed = runs.filter { $0.startedAt != nil || $0.completedAt != nil }
+        let workerIDs = Set(observed.map(\.id))
+        let toolIDs = Set(tools.map(\.id))
+        return observed.flatMap { run in
+            let nodeID = SubagentGraphIntegrator.agentNodeID(for: run.id)
+            let parentID: String?
+            if let parent = run.parentWorkerID, parent != run.id, workerIDs.contains(parent) {
+                parentID = SubagentGraphIntegrator.agentNodeID(for: parent)
+            } else {
+                parentID = run.dispatchToolID.flatMap { toolIDs.contains($0) ? $0 : nil }
+            }
+            let failed = [.failed, .error, .timeout, .interrupted].contains(run.status)
+            let span = ThoughtGraphNode(id: nodeID, name: "agent", context: run.title,
+                                        isComplete: run.completedAt != nil, isError: failed,
+                                        parentIDs: parentID.map { [$0] } ?? [],
+                                        startedAt: run.startedAt, completedAt: run.completedAt,
+                                        agentID: run.id, modelName: run.model)
+            var previous = nodeID
+            let steps = run.activity.compactMap { output -> ThoughtGraphNode? in
+                guard let time = output.observedAt, let id = output.observationID else { return nil }
+                let step = ThoughtGraphNode(id: "\(nodeID)-tool-\(id)", name: output.tool,
+                                            context: output.preview, isComplete: true,
+                                            parentIDs: [previous], startedAt: time, completedAt: time,
+                                            ownerAgentID: run.id)
+                previous = step.id
+                return step
+            }
+            return [span] + steps
+        }
+    }
+
     /// A cheap identity for `messages` as far as `turns(from:)` is concerned:
     /// every field the builder and `composeTimeline` read, hashed per message.
     /// Assistant content is hashed by length — a streaming message grows with
     /// every delta and the turn only needs its preview — while a user prompt is
     /// hashed by value because it IS the turn's label.
-    internal static func fingerprint(of messages: [ChatMessage]) -> Int {
+    internal static func fingerprint(of messages: [ChatMessage], includeWorkers: Bool = false) -> Int {
         var hasher = Hasher()
         hasher.combine(messages.count)
         for message in messages {
@@ -106,6 +168,7 @@ internal enum SessionTurnBuilder {
             }
             hasher.combine(message.isStreaming)
             hasher.combine(message.skills.count)
+            if includeWorkers { hasher.combine(message.attachedRuns) }
             hasher.combine(message.toolCalls.count)
             for tool in message.toolCalls {
                 hasher.combine(tool.id)
@@ -139,10 +202,13 @@ internal enum SessionTurnBuilder {
     private static let memoLimit = 4
 
     @MainActor
-    internal static func memoizedTurns(from messages: [ChatMessage]) -> [SessionTurn] {
-        let fingerprint = fingerprint(of: messages)
+    internal static func memoizedTurns(from messages: [ChatMessage], toolActivityOnly: Bool = false) -> [SessionTurn] {
+        var hasher = Hasher()
+        hasher.combine(fingerprint(of: messages, includeWorkers: toolActivityOnly))
+        hasher.combine(toolActivityOnly)
+        let fingerprint = hasher.finalize()
         if let hit = memo.first(where: { $0.fingerprint == fingerprint }) { return hit.turns }
-        let built = turns(from: messages)
+        let built = turns(from: messages, toolActivityOnly: toolActivityOnly)
         memo.append((fingerprint, built))
         if memo.count > memoLimit { memo.removeFirst() }
         return built
@@ -353,6 +419,8 @@ internal struct SessionThoughtGraphView: View {
     @StateObject private var engine = ThoughtGraphLayoutEngine()
 
     internal var onJumpToTool: ((String) -> Void)?
+    internal var compactActivity = false
+    internal var liveTurnID: UUID?
 
     private var selectedTurn: SessionTurn? {
         turns.first { $0.id == selectedTurnID } ?? turns.last
@@ -361,12 +429,27 @@ internal struct SessionThoughtGraphView: View {
     /// Whether the selected turn is the live one (last turn while streaming) —
     /// gates the flamechart's growing right edge and the thinking heartbeat.
     private var selectedTurnIsLive: Bool {
-        isStreaming && selectedTurn?.id == turns.last?.id
+        isLive(turnID: selectedTurn?.id)
+    }
+
+    private func isLive(turnID: UUID?) -> Bool {
+        if compactActivity, let turnID,
+           turns.first(where: { $0.id == turnID })?.nodes.contains(where: { $0.isAgent && !$0.isComplete }) == true {
+            return true
+        }
+        guard isStreaming, let turnID else { return false }
+        return turnID == (liveTurnID ?? turns.last?.id)
     }
 
     internal var body: some View {
         if turns.isEmpty {
             emptyState
+        } else if compactActivity {
+            VStack(spacing: 0) {
+                if turns.count > 1 { compactTurnPicker }
+                turnDetail
+            }
+            .onChange(of: selectedTurn?.id) { _, _ in selectedNodeID = nil }
         } else {
             HStack(spacing: 0) {
                 turnRail
@@ -387,6 +470,20 @@ internal struct SessionThoughtGraphView: View {
         }
     }
 
+    private var compactTurnPicker: some View {
+        Menu {
+            Button("Latest activity") { selectedTurnID = nil }
+            ForEach(turns.reversed()) { turn in
+                Button("Turn \(turn.index): \(turn.title)") { selectedTurnID = turn.id }
+            }
+        } label: {
+            Label("Choose turn", systemImage: "list.bullet")
+        }
+        .font(.caption)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 14)
+    }
+
     // MARK: - Turn detail (metrics bar + flamechart)
 
     private var turnDetail: some View {
@@ -394,7 +491,7 @@ internal struct SessionThoughtGraphView: View {
             if let turn = selectedTurn {
                 metricsBar(for: turn)
                 Divider().overlay(Theme.border)
-                flamechart(for: turn, onExpand: {
+                flamechart(for: turn, onExpand: compactActivity ? nil : {
                     withAnimation(.easeInOut(duration: 0.2)) { isFlamechartFullscreen = true }
                 })
                 // Re-seed the flamechart engine when the turn changes.
@@ -511,7 +608,7 @@ internal struct SessionThoughtGraphView: View {
 
     private func turnRow(_ turn: SessionTurn) -> some View {
         let isSelected = turn.id == (selectedTurn?.id)
-        let isLive = isStreaming && turn.id == turns.last?.id
+        let isLive = isLive(turnID: turn.id)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text("Turn \(turn.index)")

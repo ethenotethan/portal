@@ -41,7 +41,7 @@ final class SubagentGraphIntegrator: ObservableObject {
 
     // MARK: - Node IDs
 
-    static func agentNodeID(for subagentID: String) -> String {
+    nonisolated internal static func agentNodeID(for subagentID: String) -> String {
         "agent-\(subagentID)"
     }
 

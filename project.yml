@@ -63,7 +63,8 @@ targets:
       Release: Local.xcconfig
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ethenotethan.Portal.macOS
+        PRODUCT_BUNDLE_IDENTIFIER: $(PORTAL_MAC_BUNDLE_ID)
+        PORTAL_MAC_BUNDLE_ID: com.ethenotethan.Portal.macOS
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: $(DEVELOPMENT_TEAM)
         GENERATE_INFOPLIST_FILE: NO
@@ -141,6 +142,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ethenotethan.Portal.macOS.uitests
+        GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: $(DEVELOPMENT_TEAM)
 

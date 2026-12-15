@@ -43,6 +43,53 @@ internal struct PrivateChatThreads: Codable {
 
     internal private(set) var roots: [Root] = []
 
+    internal struct SearchResult: Identifiable {
+        internal let root: Root
+        internal let snippet: String?
+        internal var id: Root.ID { root.id }
+    }
+
+    internal static func searchTerm(_ query: String) -> String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    internal func search(_ query: String, cachedMessages: (Root) -> [ChatMessage]) -> [SearchResult] {
+        let term = Self.searchTerm(query)
+        guard !term.isEmpty else { return [] }
+        return roots.reversed().compactMap { root in
+            if let match = Self.match(term, in: root.text) {
+                let snippet = root.text.count > 144 ? Self.snippet(in: root.text, around: match) : nil
+                return SearchResult(root: root, snippet: snippet)
+            }
+            for message in Self.replies(in: cachedMessages(root)).reversed() where !message.isStreaming {
+                let content = message.contentWithoutAttachments
+                if let match = Self.match(term, in: content) {
+                    return SearchResult(root: root, snippet: Self.snippet(in: content, around: match))
+                }
+            }
+            return nil
+        }
+    }
+
+    private static func match(_ term: String, in text: String) -> Range<String.Index>? {
+        text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+    }
+
+    private static func snippet(in text: String, around match: Range<String.Index>) -> String {
+        let start = text.index(match.lowerBound, offsetBy: -48, limitedBy: text.startIndex) ?? text.startIndex
+        let end = text.index(start, offsetBy: 144, limitedBy: text.endIndex) ?? text.endIndex
+        let excerpt = text[start..<end].split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return (start == text.startIndex ? "" : "…") + excerpt + (end == text.endIndex ? "" : "…")
+    }
+
+    internal var commitmentAssociationRoots: [Root] {
+        let counts = roots.compactMap(\.stableID).reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+        return roots.reversed().filter { root in
+            guard let source = root.stableID, !source.isEmpty else { return false }
+            return counts[source] == 1
+        }
+    }
+
     internal func rootID(forCommitmentSource source: String) -> Root.ID? {
         guard !source.isEmpty else { return nil }
         let matches = roots.filter { $0.stableID == source }

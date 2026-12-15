@@ -99,7 +99,7 @@ def main():
                 stop()
             return
         if args.simulator_udid or args.serve_ui:
-            fixture = start("ui")
+            fixture = start("ui", "--portal-auth")
             # The real list handler sweeps the due revisit into the ledger.
             subprocess.run([args.python, "-c", """
 import json, sys, time
@@ -107,7 +107,8 @@ from tui_gateway.commitments import CommitmentStore
 from websockets.sync.client import connect
 store = CommitmentStore(sys.argv[1])
 item = store.capture('commitment-source-a', 'Build a verified synthetic timer')
-with connect(sys.argv[2], open_timeout=10, close_timeout=3) as ws:
+with connect(sys.argv[2], additional_headers={'Authorization': 'Bearer synthetic-portal-key'},
+             open_timeout=10, close_timeout=3) as ws:
     params = {'commitment_id': item['commitment_id'], 'source_session_id': 'commitment-source-a',
               'update_id': 'timer-tests-passed', 'text': 'The synthetic timer tests passed.'}
     ws.send(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'commitments.publish_progress', 'params': params}))
@@ -116,6 +117,8 @@ with connect(sys.argv[2], open_timeout=10, close_timeout=3) as ws:
     assert reply['result']['progress_update']['text'] == params['text']
 store.update(item['commitment_id'], item['revision'], {
     'status': 'waiting', 'next_actor': 'user', 'next_action': 'Review the timer tests', 'revisit_at': time.time() - 1,
+    'completion_criteria': 'Timer tests and CI both pass',
+    'completion_evidence': 'Pending review: https://example.com/project/pull/93 and https://example.com/project/pull/97',
 })
 control = store.capture('commitment-source-b', 'Review a separate synthetic task')
 store.update(control['commitment_id'], control['revision'], {
@@ -146,12 +149,13 @@ store.update(control['commitment_id'], control['revision'], {
             print(f"Mounted private chat UI: PASS; evidence: {evidence}", flush=True)
             return
         for phase in ("prepare", "verify"):
-            start(phase)
+            start(phase, "--portal-auth")
             env = {**os.environ, "COMMITMENT_E2E_PHASE": phase,
                    "COMMITMENT_E2E_SNAPSHOT": str(evidence / "before-restart.json"),
-                   "COMMITMENT_E2E_URL": f"ws://127.0.0.1:{port}/v1/ws"}
+                   "COMMITMENT_E2E_URL": f"ws://127.0.0.1:{port}/v1/ws",
+                   "COMMITMENT_E2E_API_KEY": "synthetic-portal-key"}
             command = ["swift", "test", "--disable-sandbox", "--disable-xctest",
-                       "--filter", "CommitmentLiveIntegrationTests"]
+                       "--filter", "CommitmentLiveIntegrationTests/durableContractAcrossBackendRestart"]
             if args.scratch_path:
                 command.extend(["--scratch-path", str(args.scratch_path), "--disable-automatic-resolution"])
             if phase == "verify":
