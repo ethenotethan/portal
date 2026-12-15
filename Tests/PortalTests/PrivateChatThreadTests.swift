@@ -175,6 +175,20 @@ internal struct PrivateChatThreadTests {
          "source_session_id": "commitment-source-a"]
     }
 
+    @Test internal func modelConfirmationPrefersGatewayCopyAndFallsBackToTheModelName() {
+        let choice = PrivateChatModelChoice(id: "openrouter/deepseek/deepseek-v4-pro", provider: "fixture")
+        let custom = ModelSwitchOutcome(
+            value: "",
+            warning: "",
+            confirmRequired: true,
+            confirmMessage: "This provider has a surcharge. Continue?"
+        )
+        let missing = ModelSwitchOutcome(value: "", warning: "", confirmRequired: true, confirmMessage: "")
+
+        #expect(choice.confirmationText(custom) == "This provider has a surcharge. Continue?")
+        #expect(choice.confirmationText(missing) == "Switching to DeepSeek v4 Pro may be expensive. Continue?")
+    }
+
     @Test internal func rootsKeepTheirTimestampAndModelAcrossReloadWithoutDatingLegacyRows() throws {
         let legacy = Data(#"{"roots":[{"id":"68A45B15-960F-4CE7-AB7B-179967015BC0","text":"Legacy","replyCount":0}]}"#.utf8)
         var threads = try JSONDecoder().decode(PrivateChatThreads.self, from: legacy)
