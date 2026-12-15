@@ -158,11 +158,13 @@ internal final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertFalse(application.staticTexts["Fixture received your message"].exists)
         thread.tap()
         XCTAssertTrue(application.staticTexts["Fixture received your follow-up"].waitForExistence(timeout: 30))
-        XCTAssertTrue(activity.waitForExistence(timeout: 5))
-        activity.tap()
-        XCTAssertTrue(flamechart.waitForExistence(timeout: 5), "Activity should replay gateway tool history")
+        let relaunchedActivity = application.buttons["portalThreadSessionActivity"]
+        let relaunchedFlamechart = application.descendants(matching: .any)["portalThreadActivityFlamechart"].firstMatch
+        XCTAssertTrue(relaunchedActivity.waitForExistence(timeout: 5))
+        relaunchedActivity.tap()
+        XCTAssertTrue(relaunchedFlamechart.waitForExistence(timeout: 5), "Activity should replay gateway tool history")
         XCTAssertTrue(application.staticTexts["1 tools"].exists)
-        activity.tap()
+        relaunchedActivity.tap()
         XCTAssertEqual(application.staticTexts.matching(identifier: "Portal follow-up fixture").count, 1)
         XCTAssertEqual(application.staticTexts.matching(identifier: "Portal first message fixture").count, 1)
 
