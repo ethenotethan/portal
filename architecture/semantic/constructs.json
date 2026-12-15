@@ -1,6 +1,66 @@
 {
   "records": [
     {
+      "cited_hash": "09327e38dfebb0fb4cae357a187ed84b21214b22cbfd6261881ddb001caa6237",
+      "evidence": [
+        {
+          "line": 10,
+          "path": "Sources/Portal/Views/ContentView.swift",
+          "text": "internal struct ContentView: View {"
+        },
+        {
+          "line": 18,
+          "path": "Sources/Portal/Views/ContentView.swift",
+          "text": "@StateObject private var chatViewModel = ChatViewModel()"
+        },
+        {
+          "line": 19,
+          "path": "Sources/Portal/Views/ContentView.swift",
+          "text": "@StateObject private var activityInbox = ActivityInboxViewModel()"
+        }
+      ],
+      "fields": {
+        "reacts_to": [
+          "`.hermesReconnectRequested` notification",
+          "`gatewayClientWrapper.isConnected` change: refresh and warm",
+          "`hermesnative://` links via `OpenURLAction`",
+          "`notificationService.privateThreadTapID` change",
+          "`privatePushTarget` change: `pushRegistration.sync`",
+          "`settings.activeGatewayID` change: `handleGatewaySwitch()`",
+          "`settings.apiKey` change: debounced reconnect",
+          "`settings.cfAuthCookie` change: connect and rewire",
+          "`settings.gatewayURL` change: switch or debounced reconnect",
+          "`settings.isConfigured` change: connect and refresh",
+          "`settings.savedGateways` change: `refreshPersona()`"
+        ],
+        "state": [
+          "`activityInbox`: `@StateObject` `ActivityInboxViewModel`",
+          "`chatViewModel`: `@StateObject` `ChatViewModel` for the chat",
+          "`cronGraphStore` and `cronPoller` built together in `init`",
+          "`forumStore`: `@StateObject` `ForumStore`; `isForumOnly` swaps the layout",
+          "`homeScopeInUse`, `homeDraft`, `homeModel`, `homeModelCatalog`",
+          "`intentDock`: `PageIntentDockModel` kept across Graphs visits",
+          "`isMacTopChromeCollapsed`: `@AppStorage` chrome preference",
+          "`settingsReconnectTask`: debounce task for reconnect-on-edit",
+          "`show…` flags for sheets and overlays such as `showActivitySheet`",
+          "`threads`: `PrivateChatThreads` with drafts, errors and selection",
+          "`wikiViewModel`: hoisted `WikiGraphViewModel` loaded at connect",
+          "`wiredClient`: the `GatewayClient` currently wired up"
+        ]
+      },
+      "key": "caller:app-shell:ContentView",
+      "kind": "surface",
+      "model": "claude-fable-5-2",
+      "open_questions": [
+        "How `ContentView` uses most of the stores named in its edges (for example `SRSStore`, `KeychainStore`, `LocalModelInventory`) is not visible in the excerpt.",
+        "The excerpt is truncated inside `handleGatewaySwitch`, so `chatLayout`, `restrictedMemberSurface`, `wireUpClient` and the `session` JSON-RPC calls are not shown.",
+        "`mechanical.triggers` lists zero lifecycle and user-action triggers although the excerpt shows `.task` and `.onChange` handlers; the reason is not settled."
+      ],
+      "purpose": "Per the component docs, `ContentView` decides what Portal is for the current connection: a forum member's token gets only the forum and shared artifacts, everyone else gets the chat with other surfaces over it. Inferred from the code, it is also where gateway edits and switches reach the transport, so the person running Portal never sees a new address in Settings while sessions still come from the old gateway, and the wiki graph is ready before its panel is opened.",
+      "source_revision": "77847d0126061f54e251a9bb4cc17c81039ad0b8",
+      "summary": "`ContentView` is the root SwiftUI view. It picks between `OnboardingView`, the forum-only member surface and `chatLayout`, owns the chat, activity inbox, wiki graph, forum and cron objects, and drives the connection: it calls `connectWithRetry` on launch and on settings changes, rewires the client, refreshes sessions and capabilities, and warms the wiki on connect."
+    },
+    {
       "cited_hash": "138106fbcd2c02e7c8c036f8155fd6e5e8c361b9524528ce1feb1e1fa739fdd3",
       "evidence": [
         {
@@ -22,9 +82,9 @@
       "fields": {
         "reacts_to": [
           "Section card tap toggles `expandedSections`",
-          "`.task` on appear \u2192 `loadPrompt()`",
-          "`Clear` / `Apply` \u2192 `savePrompt()`",
-          "`Refresh` and `Retry` buttons \u2192 `loadPrompt()`"
+          "`.task` on appear → `loadPrompt()`",
+          "`Clear` / `Apply` → `savePrompt()`",
+          "`Refresh` and `Retry` buttons → `loadPrompt()`"
         ],
         "state": [
           "`breakdown: PromptBreakdown?`",
@@ -176,6 +236,62 @@
       "purpose": "Shows the person running Portal which agent they are addressing, using the connected harness's own name, tagline and face rather than a generic glyph. Without it every gateway would look the same, and a `persona_md` system-prompt suffix would be lost. No doc names `PersonaManager`, so this purpose is inferred from the code.",
       "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
       "summary": "`PersonaManager` is an `ObservableObject` that publishes `activePersona`. `adoptGatewayPersona(_:)` builds a persona from a `SavedGateway`. `syncFromGateway(_:)` reads the `persona`, `personality` and `full` keys through `GatewayClient.getConfig`, then derives a persona from `persona_md` or `display.agent_name`."
+    },
+    {
+      "cited_hash": "380a5554e0bda0c5f9bc5f1939dd00d2be8e29cf15f181284d5a93363af6379f",
+      "evidence": [
+        {
+          "line": 16,
+          "path": "Sources/Portal/Services/GatewayClientWrapper.swift",
+          "text": "final class GatewayClientWrapper: ObservableObject {"
+        },
+        {
+          "line": 26,
+          "path": "Sources/Portal/Services/GatewayClientWrapper.swift",
+          "text": "@Published internal private(set) var reconnectAttempt: Int?"
+        },
+        {
+          "line": 30,
+          "path": "Sources/Portal/Services/GatewayClientWrapper.swift",
+          "text": "@Published internal private(set) var connectionErrorMessage: String?"
+        },
+        {
+          "line": 39,
+          "path": "Sources/Portal/Services/GatewayClientWrapper.swift",
+          "text": "@Published internal private(set) var client: GatewayClient"
+        }
+      ],
+      "fields": {
+        "reacts_to": [
+          "`connectIfNeeded(using:force:)` calls",
+          "`connectWithRetry(using:maxAttempts:)` calls",
+          "`newClient.onLog` messages appended to `log`",
+          "`resetReconnectBudget(force:)` on foreground or connect",
+          "`verifyLivenessOrReconnect()` on wake or foreground",
+          "unreadable address from `settings.buildWebSocketURL()`"
+        ],
+        "state": [
+          "`client`: the live `GatewayClient`, replaced on every switch",
+          "`connectTask`: the in-flight connect task",
+          "`connectionErrorMessage`: terminal message when retries are exhausted",
+          "`currentSignature`: URL, API key and CF cookie of the current dial",
+          "`isConnected`: published flag for an open socket",
+          "`isConnecting`: published flag set for both first dial and retry",
+          "`lastPingRTT`: mirror of the current client's keepalive RTT",
+          "`log`: published `[LogEntry]` connection log, cleared on each new dial",
+          "`reconnectAttempt`: current auto-reconnect attempt, else nil"
+        ]
+      },
+      "key": "caller:hermes-services:GatewayClientWrapper",
+      "kind": "surface",
+      "model": "claude-fable-5-2",
+      "open_questions": [
+        "The bodies of `waitUntilConnected`, `observeConnectionState` and `appendLog` are truncated, so how `reconnectAttempt` and `connectionErrorMessage` get set is not shown.",
+        "Which call on the wrapper invokes the `model` JSON-RPC namespace beyond `homeModelOptions(for:)` calling `client.modelOptions()` is not settled by the excerpt."
+      ],
+      "purpose": "Inferred from the code: it gives the person running Portal one stable object to observe while the underlying gateway transport is swapped, so every status display agrees on first dial, retry and terminal failure instead of an endless \"Connecting…\". Without it, a rejected address would leave Portal connected to the previous gateway, and repeated forced dials would keep zeroing the reconnect counter so the attempt cap is never reached.",
+      "source_revision": "77847d0126061f54e251a9bb4cc17c81039ad0b8",
+      "summary": "`GatewayClientWrapper` is an `ObservableObject` that owns the live `GatewayClient`, replacing it rather than mutating it when the URL, API key or CF cookie signature changes or a connect is forced. It publishes connection flags, the reconnect attempt, a terminal error message, ping RTT and a connection log, and offers `connectIfNeeded`, `connectWithRetry` and a shared `statusLabel`."
     },
     {
       "cited_hash": "d2215480306336e9002e0e3992075c87a5ffffbcdec0a0fbba3d4308d03fa57e",
@@ -837,9 +953,9 @@
       ],
       "fields": {
         "reacts_to": [
-          "`.task(id: request.digest)` \u2192 `model.load()`",
-          "`Done` button \u2192 `dismiss()`",
-          "`Try Again` button \u2192 `model.load()`"
+          "`.task(id: request.digest)` → `model.load()`",
+          "`Done` button → `dismiss()`",
+          "`Try Again` button → `model.load()`"
         ],
         "state": [
           "`model.codeGraph` drives the node/edge count header",
@@ -2986,12 +3102,12 @@
         {
           "line": 33,
           "path": "scripts/check-metrics-ratchet.py",
-          "text": "For `coverage` (scoped to testable layers \u2014 Views are unreachable by"
+          "text": "For `coverage` (scoped to testable layers — Views are unreachable by"
         },
         {
           "line": 36,
           "path": "scripts/check-metrics-ratchet.py",
-          "text": "FLOOR  \u2014 aggregate testable-layer line coverage must not drop more than"
+          "text": "FLOOR  — aggregate testable-layer line coverage must not drop more than"
         }
       ],
       "fields": {
@@ -3287,7 +3403,7 @@
         {
           "line": 13,
           "path": "scripts/check-perf-ratchet.py",
-          "text": "FLOOR (the only check \u2014 op counts aren't attributable to added lines, so there"
+          "text": "FLOOR (the only check — op counts aren't attributable to added lines, so there"
         }
       ],
       "fields": {
@@ -3302,11 +3418,11 @@
           "perf-counts"
         ],
         "proves": [
-          "Every counter in `perf-counts.json` is \u2264 its value in the base branch's committed `perf-baseline.json`",
+          "Every counter in `perf-counts.json` is ≤ its value in the base branch's committed `perf-baseline.json`",
           "`PerfCountHarnessTests` builds and passes with `-DPERF_COUNTERS` on macOS"
         ],
         "scripts": {
-          "scripts/check-perf-ratchet.py": "Each op count in the snapshot is \u2264 base's `perf-baseline.json` (read via `git show`); new counters pass"
+          "scripts/check-perf-ratchet.py": "Each op count in the snapshot is ≤ base's `perf-baseline.json` (read via `git show`); new counters pass"
         }
       },
       "key": "gate:ratchet/performance",
@@ -3316,7 +3432,7 @@
         "The script body is truncated: its behaviour when `perf-counts.json` is missing or malformed is not shown.",
         "Which layout paths `PerfCountHarnessTests` instruments is not visible in the excerpts."
       ],
-      "purpose": "Without this job a PR could merge a complexity regression in the hot pure layout paths (the workflow's example is O(n)\u2192O(n\u00b2)) unnoticed, and the person running Portal would pay for it in slower layout. An integer op count on fixed inputs is deterministic on any runner, so the team gets a regression signal without timing flake. Reading the ceiling from base stops a PR from raising `perf-baseline.json` to wave its own regression through. Constant-factor slowdowns are left to the `Tests` hang gate.",
+      "purpose": "Without this job a PR could merge a complexity regression in the hot pure layout paths (the workflow's example is O(n)→O(n²)) unnoticed, and the person running Portal would pay for it in slower layout. An integer op count on fixed inputs is deterministic on any runner, so the team gets a regression signal without timing flake. Reading the ceiling from base stops a PR from raising `perf-baseline.json` to wave its own regression through. Constant-factor slowdowns are left to the `Tests` hang gate.",
       "source_revision": "f3c6f4dc04619512eda01c262640a0fec6a769df",
       "summary": "The `performance` job of `ratchet.yml` checks out full history on `macos-26`, runs `swift test -Xswiftc -DPERF_COUNTERS --filter PerfCountHarnessTests` to write `perf-counts.json`, then runs `scripts/check-perf-ratchet.py` against the base branch's `perf-baseline.json`. Green means no counter exceeds its base ceiling. It always uploads the snapshot as `perf-counts`."
     },
@@ -3591,12 +3707,12 @@
         {
           "line": 20,
           "path": "scripts/check-metrics-ratchet.py",
-          "text": "FLOOR  \u2014 per-category site counts in the CURRENT build must not exceed the"
+          "text": "FLOOR  — per-category site counts in the CURRENT build must not exceed the"
         },
         {
           "line": 26,
           "path": "scripts/check-metrics-ratchet.py",
-          "text": "PATCH  \u2014 no warning site may sit on a line this PR ADDED. Added lines come"
+          "text": "PATCH  — no warning site may sit on a line this PR ADDED. Added lines come"
         }
       ],
       "fields": {
@@ -3696,7 +3812,7 @@
         {
           "line": 162,
           "path": ".github/workflows/testflight.yml",
-          "text": "# \u2500\u2500 macOS Notarized Build (needs Developer ID cert, disabled for now) \u2500\u2500"
+          "text": "# ── macOS Notarized Build (needs Developer ID cert, disabled for now) ──"
         },
         {
           "line": 166,
@@ -4134,7 +4250,7 @@
         "Whether `eventStream` subscribers can fall behind is unsettled; `PassthroughSubject` shows no buffering.",
         "Whether the `promptBreakdown` mock fallback is still reachable from a shipping gateway is not shown."
       ],
-      "purpose": "Gives the person running Portal one live connection through which every screen chats with and operates a Hermes gateway. Chat orchestration sees only the normalized `GatewayEvent` stream behind the `AgentBackend` seam, so a second backend can sit behind the same UI. A dropped link recovers and resumes the session instead of ending the conversation, while a genuinely dead host exhausts its attempts and stops with an error the user can act on rather than an endless \"Connecting\u2026\".",
+      "purpose": "Gives the person running Portal one live connection through which every screen chats with and operates a Hermes gateway. Chat orchestration sees only the normalized `GatewayEvent` stream behind the `AgentBackend` seam, so a second backend can sit behind the same UI. A dropped link recovers and resumes the session instead of ending the conversation, while a genuinely dead host exhausts its attempts and stops with an error the user can act on rather than an endless \"Connecting…\".",
       "source_revision": "212038fc9b999b724d10d30520b714bf505bd19e",
       "summary": "`GatewayClient` is the Hermes WebSocket JSON-RPC client and `URLSessionWebSocketDelegate`. It pairs `call` requests with replies via an `NSLock`-guarded `pendingRequests` table, pings every 15s and publishes `connectionState` and `lastPingRTT`. Events fan out on `eventStream`; late replies are named on `lateResponses`. It reconnects with capped backoff and keeps `lastSessionKey` for resume."
     },
@@ -4149,7 +4265,7 @@
         {
           "line": 14,
           "path": "Sources/Portal/Services/FileDownloadManager.swift",
-          "text": "/// Maps attachment UUID \u2192 in-flight download state. Entries are removed once"
+          "text": "/// Maps attachment UUID → in-flight download state. Entries are removed once"
         },
         {
           "line": 29,
@@ -4596,22 +4712,27 @@
       "summary": "`ArtifactCanvasView` roots the Artifacts page. It observes `ArtifactStore.shared`, refreshes from the gateway, shows an empty state or a list or canvas selected by `viewMode`, filters the list with persistent folder tabs, and opens a chosen living artifact through `ArtifactExpandedOverlay`."
     },
     {
-      "cited_hash": "c985e44f9ecfbb3a23b801fbd27e6791dca7efd256432df8808c6b9caf160716",
+      "cited_hash": "0c1bbdc0a851d6ecb224a8577cec905e035716eebae080bb625272f60b825ff5",
       "evidence": [
-        {
-          "line": 11,
-          "path": "Sources/Portal/Views/ChatView.swift",
-          "text": "struct ChatView: View {"
-        },
-        {
-          "line": 46,
-          "path": "Sources/Portal/Views/ChatView.swift",
-          "text": "/// `SessionChatCanvas` (its default layout is a single full-width"
-        },
         {
           "line": 3,
           "path": "Sources/Portal/Views/PrivateChatThreadView.swift",
           "text": "internal struct PrivateChatThreadView: View {"
+        },
+        {
+          "line": 4,
+          "path": "Sources/Portal/Views/PrivateChatThreadView.swift",
+          "text": "@EnvironmentObject private var chat: ChatViewModel"
+        },
+        {
+          "line": 39,
+          "path": "Sources/Portal/Views/PrivateChatThreadView.swift",
+          "text": "private var running: Bool { ready && chat.isStreaming }"
+        },
+        {
+          "line": 42,
+          "path": "Sources/Portal/Views/PrivateChatThreadView.swift",
+          "text": "private var replies: [ChatMessage] {"
         },
         {
           "line": 3,
@@ -4619,35 +4740,63 @@
           "text": "internal struct PrivateChatView: View {"
         },
         {
-          "line": 7,
-          "path": "Sources/Portal/Views/SessionListView.swift",
-          "text": "struct SessionListView: View {"
+          "line": 16,
+          "path": "Sources/Portal/Views/PrivateChatView.swift",
+          "text": "internal var body: some View {"
         },
         {
-          "line": 31,
-          "path": "Sources/Portal/Views/SessionListView.swift",
-          "text": "private func isCurrent(_ session: Session) -> Bool {"
+          "line": 56,
+          "path": "Sources/Portal/Views/PrivateChatView.swift",
+          "text": "private func rootRow(_ root: PrivateChatThreads.Root) -> some View {"
         }
       ],
       "fields": {
         "entry_triggers": [
           "trigger-047cc395d5c3",
-          "trigger-199d37cbbe91",
+          "trigger-07179b924d4c",
+          "trigger-0aef5112f5ec",
+          "trigger-0b3ee4a7e721",
+          "trigger-1405c374a2c1",
+          "trigger-17233ff04873",
+          "trigger-1a07eb81111a",
           "trigger-219f0bacd603",
-          "trigger-27b4c21b180c",
-          "trigger-3d44a149cb62",
+          "trigger-22057c05a936",
+          "trigger-29916aceaae0",
+          "trigger-323d2733545a",
+          "trigger-34b4ef96fec7",
           "trigger-3ec14251aac9",
+          "trigger-42223d5ede11",
+          "trigger-4401bc909d9c",
+          "trigger-4a0f147aef0f",
+          "trigger-586ebdd4ef34",
+          "trigger-58bb5af72caf",
           "trigger-62a7062d5d87",
-          "trigger-8c2f8b8ef9e5",
+          "trigger-6a595dd259fd",
+          "trigger-7397901f6fdb",
+          "trigger-7749cf77a4d0",
+          "trigger-77c621f4e934",
+          "trigger-870203b90534",
+          "trigger-89d8c8fb7d0e",
+          "trigger-8e2d8d95228c",
           "trigger-9a79ee75befc",
-          "trigger-a43d92b48968",
+          "trigger-ada26f1298b2",
+          "trigger-b177e97a1415",
+          "trigger-b4f9b90998bc",
+          "trigger-cd1b9da37ee6",
           "trigger-cd8bfc7995ee",
+          "trigger-d085ea4df9bc",
           "trigger-d35b0894366b",
-          "trigger-e33b7d607755"
+          "trigger-d69cfcaaf76f",
+          "trigger-daa57f135734",
+          "trigger-e33b7d607755",
+          "trigger-f14e5a321e25",
+          "trigger-f341bf4541f0",
+          "trigger-fe92a8b3d19d"
         ],
         "owns_state_in": [
           "caller:chat-state:ChatViewModel",
           "caller:chat-state:PersonaManager",
+          "caller:hermes-services:GatewayClientWrapper",
           "caller:operations-ui:SessionUsageBadge",
           "hub:ChatViewModel",
           "machine:chat-state:ChatViewModel.avatarState",
@@ -4658,6 +4807,7 @@
           "store:chat-state:GatewayCapabilitiesStore",
           "store:chat-ui:LongResponseDocumentCache",
           "store:chat-ui:MarkdownParseCache",
+          "store:domain-models:ChatHomeStore",
           "store:domain-models:DelegationBatchHistoryStore",
           "store:domain-models:PrivateChatThreadStore",
           "store:domain-models:SessionRunHistoryStore",
@@ -4667,15 +4817,16 @@
       },
       "key": "page:chat",
       "kind": "page",
-      "model": "manual-review",
+      "model": "claude-fable-5-2",
       "open_questions": [
-        "The `SessionChatCanvas` layout described in the `ChatView` comment is not in the bounded files.",
-        "The excerpts do not show how `MLXLocalChatEngine` or `MLXReasoningSummarizer` are reached from `ChatView`; the local-discussion triggers on `ChatInputBar` are the only hint.",
-        "`CronSessionView` is a mechanical root of this page but no excerpt shows it; how it relates to `ChatView` is unsettled."
+        "Both view excerpts are truncated; the thread's `linkedCommitments` and `transcript` bodies are not visible.",
+        "How `MLXLocalChatEngine`, `MLXReasoningSummarizer` and `TTSService` are reached from the page's views is not shown.",
+        "The excerpts do not show who constructs `PrivateChatView` and `PrivateChatThreadView` or supplies their `send`, `open` and `retry` closures.",
+        "`ChatView`, `SessionListView` and `CronSessionView` are mechanical roots but no excerpt shows them; how they relate to the private chat views is unsettled."
       ],
-      "purpose": "This is where the person running Portal talks to the agent: sending prompts, answering clarifications, switching models, using voice, and moving between sessions. The glossary explains `ChatViewModel` consumes an `AgentBackend` so a second platform can sit behind the same chat UI, and keeps per-session runtime state so switching sessions restores messages without a refetch. Without this page the gateway's agent surface has no conversational front.",
-      "source_revision": "e8c317e07262f6ecbcc315fca6fbcd668c2841c3",
-      "summary": "Portal opens to private chat. `PrivateChatView` shows conversation roots and `PrivateChatThreadView` shows replies and Commitment updates in the selected thread. `ChatView` still shows full execution transcripts and their thought graph."
+      "purpose": "This is where the person running Portal talks to their agents: starting a conversation with a persona, following replies in its thread, switching models, interrupting a run and moving between sessions. The docs say `ChatViewModel` consumes `AgentBackend` so Centaur can sit behind the same chat UI as the Hermes gateway, and keeps `SessionRuntimeState` so switching sessions restores messages without a refetch. Without this page the backend has no conversational front.",
+      "source_revision": "77847d0126061f54e251a9bb4cc17c81039ad0b8",
+      "summary": "The chat page lists persona-scoped conversation roots and model controls, then shows the selected thread's replies, activity, commitments, and busy actions from `ChatViewModel`. `ChatView` also renders the live thought graph; `SessionListView` and `CronSessionView` are additional roots."
     },
     {
       "cited_hash": "8fef3b65e21ffd0c29089c3fd46050015a1f5ae492c731adb022e1cc6064acab",
@@ -5129,7 +5280,7 @@
         "How `PushRegistrationService` and `SessionMetaSyncService` are driven from settings is not shown.",
         "The excerpt is truncated, so where `GatewayRestartSection` and `SystemPromptSection` sit in the gateway pane is not shown."
       ],
-      "purpose": "The README and gateway-setup docs point the person running Portal here to add or switch gateways (`Settings \u2192 Connection \u2192 Saved Gateways`). The diagnostics docs point here for the sampling interval and `Capture Diagnostics Now`. The attached restart and system-prompt triggers suggest the page is also where an operator recovers or tunes a gateway (inferred). Without it there is no in-app way to manage gateway connections.",
+      "purpose": "The README and gateway-setup docs point the person running Portal here to add or switch gateways (`Settings → Connection → Saved Gateways`). The diagnostics docs point here for the sampling interval and `Capture Diagnostics Now`. The attached restart and system-prompt triggers suggest the page is also where an operator recovers or tunes a gateway (inferred). Without it there is no in-app way to manage gateway connections.",
       "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
       "summary": "`SettingsView` is a settings screen driven by a sidebar. Its `SidebarItem` enum lists the app sections (appearance, notifications, celebrations, speech, diagnostics, X) plus one `.gateway(SavedGateway)` entry per saved gateway. It reads `SettingsViewModel`, `GatewayCapabilitiesStore` and `GatewayClientWrapper`. On macOS, if the selected gateway is deleted, the selection falls back to appearance."
     },
@@ -5244,7 +5395,7 @@
         "The excerpt does not show how `syncActiveGateway()` reaches `GatewayClient`. The edge is mechanical, via `GatewayClientWrapper`.",
         "The excerpt is truncated before the end of `init`, so saved-gateway migration and `persistGateways` are not shown."
       ],
-      "purpose": "It lets the person running Portal choose which gateway the app connects to, keep several saved ones (`Settings \u2192 Connection \u2192 Saved Gateways` per `docs/gateway-setup.md`), and have them survive relaunch. Without it, a refused Keychain read could be mistaken for an empty store and overwrite saved gateways with localhost. The safeguard rationale is inferred from code comments.",
+      "purpose": "It lets the person running Portal choose which gateway the app connects to, keep several saved ones (`Settings → Connection → Saved Gateways` per `docs/gateway-setup.md`), and have them survive relaunch. Without it, a refused Keychain read could be mistaken for an empty store and overwrite saved gateways with localhost. The safeguard rationale is inferred from code comments.",
       "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
       "summary": "`SettingsViewModel` is an `ObservableObject` holding Portal's connection and preference state. It publishes `gatewayURL`, `apiKey`, `savedGateways`, `activeGatewayID` and the celebration and MLX toggles. It writes the URL and key through `KeychainStore` and other values to `UserDefaults`. Its `init` reads Keychain outcomes and sets `hasUnreadableStoredHarness`."
     },
@@ -5595,6 +5746,60 @@
       "summary": "`ActivityStore` is a singleton holding `[ActivityItem]` newest-first, capped at 500. `upsert` replaces or inserts items by `id` and drops dismissed ones. `markRead`, `markAllRead`, `dismiss` and `clearAll` change the list. Each change via `didSet` schedules a 2-second debounced JSON write to `portal/activity-items.json`. A `fileMigrated` flag retires the legacy `UserDefaults` blob."
     },
     {
+      "cited_hash": "6809e334c31b2af9c1f0868985dfbd0c35e2633ded5c9bbe2790cc3bc70fe612",
+      "evidence": [
+        {
+          "line": 13,
+          "path": "Sources/Portal/Models/ChatHomeStore.swift",
+          "text": "internal struct ChatHomeStore {"
+        },
+        {
+          "line": 17,
+          "path": "Sources/Portal/Models/ChatHomeStore.swift",
+          "text": "defaults.string(forKey: scope.key)"
+        },
+        {
+          "line": 21,
+          "path": "Sources/Portal/Models/ChatHomeStore.swift",
+          "text": "defaults.set(sessionID, forKey: scope.key)"
+        },
+        {
+          "line": 27,
+          "path": "Sources/Portal/Models/ChatHomeStore.swift",
+          "text": "internal static func existingConversation(in sessions: [Session]) -> Session? {"
+        }
+      ],
+      "fields": {
+        "failure_mode": "silent",
+        "keyed_by": "`ChatHomeScope.key`",
+        "location": "`UserDefaults.standard` by default, one string per `scope.key`",
+        "medium": "user_defaults",
+        "read_when": [
+          "on_demand"
+        ],
+        "record_type": [
+          "ChatHomeScope",
+          "Session"
+        ],
+        "retention": "forever",
+        "sensitive": false,
+        "written_when": [
+          "explicit_save"
+        ]
+      },
+      "key": "store:domain-models:ChatHomeStore",
+      "kind": "store",
+      "model": "claude-fable-5-2",
+      "open_questions": [
+        "How `ChatHomeScope.key` is composed is not in the excerpt.",
+        "Nothing in the excerpt removes a stored pointer; whether it is ever cleared elsewhere is unknown.",
+        "Which constructs call `sessionID(for:)` and `remember(_:for:)`, and on what trigger, is not shown; the map has no caller edge."
+      ],
+      "purpose": "Inferred from the code, since no doc paragraph names it: it lets Portal remember which session is the chat home for a given scope, so the person running Portal returns to the same conversation. On an upgrade with no stored pointer, `existingConversation(in:)` adopts only a gateway-listed Portal conversation, never a cron job, an external chat or local-only history. Without it there is no remembered home session per scope.",
+      "source_revision": "77847d0126061f54e251a9bb4cc17c81039ad0b8",
+      "summary": "`ChatHomeStore` is a struct over `UserDefaults` (default `.standard`) that reads and writes one session id string per `ChatHomeScope`, under `scope.key`. Its static `existingConversation(in:)` picks the most recently active owned, non-archived `Session` whose `source` is `tui` or `portal` and whose `id` differs from its `gatewayID`, breaking ties by `id`."
+    },
+    {
       "cited_hash": "9b8a362003009e1407aecc98f759ba779513dda6b851728d15a9c6112c500eee",
       "evidence": [
         {
@@ -5791,6 +5996,66 @@
       "purpose": "Provides the durable half of the documented live/persisted pair. The glossary calls `DelegationBatchRecord` a persisted snapshot of a finished batch and the counterpart to the live `DelegationBatch`. It lets the person running Portal review past subagent fan-outs per session after the live spawn tree is gone or the app has relaunched. The testing initializer gives `SpawnTreeStore` tests the isolated store that the testing strategy asks for.",
       "source_revision": "28a704cc176c5609f09622534d3cb2c00fa9ec42",
       "summary": "`DelegationBatchHistoryStore` is an injectable `ObservableObject` holding `[DelegationBatchRecord]`. `record(_:sessionID:)` accepts only non-running batches and skips ids already in `recordedIDs`. It then appends a record and trims to 200 per session. `records(for:)` returns one session's batches oldest-first. Saves debounce 5 seconds to `portal/delegation-batch-history.json`."
+    },
+    {
+      "cited_hash": "78bee13e84aabcdf805fa10426a8423702c5c895b01a1e883c25254c11bc537b",
+      "evidence": [
+        {
+          "line": 164,
+          "path": "Sources/Portal/Models/PrivateChatThreads.swift",
+          "text": "internal struct PrivateChatThreadStore {"
+        },
+        {
+          "line": 182,
+          "path": "Sources/Portal/Models/PrivateChatThreads.swift",
+          "text": "guard let data = defaults.data(forKey: scope.threadStorageKey) else { return PrivateChatThreads() }"
+        },
+        {
+          "line": 186,
+          "path": "Sources/Portal/Models/PrivateChatThreads.swift",
+          "text": "PortalLogger(category: \"PrivateChatThreadStore\").error(\"Could not decode the private thread index\")"
+        },
+        {
+          "line": 193,
+          "path": "Sources/Portal/Models/PrivateChatThreads.swift",
+          "text": "defaults.set(try JSONEncoder().encode(threads), forKey: scope.threadStorageKey)"
+        }
+      ],
+      "fields": {
+        "failure_mode": "logs_and_continues",
+        "keyed_by": "`ChatHomeScope.threadStorageKey`",
+        "location": "`UserDefaults.standard` by default, JSON `Data` per `scope.threadStorageKey`",
+        "medium": "user_defaults",
+        "read_when": [
+          "on_demand"
+        ],
+        "readers": [
+          "caller:app-shell:ContentView"
+        ],
+        "record_type": [
+          "ChatHomeScope",
+          "PrivateChatThreads"
+        ],
+        "retention": "forever",
+        "writers": [
+          "caller:app-shell:ContentView"
+        ],
+        "written_when": [
+          "explicit_save"
+        ]
+      },
+      "key": "store:domain-models:PrivateChatThreadStore",
+      "kind": "store",
+      "model": "claude-fable-5-2",
+      "open_questions": [
+        "Nothing in the excerpt prunes or deletes the stored index; any bound on its size is unknown.",
+        "The map gives `ContentView` a `uses` edge only; whether it calls `load(for:)`, `save(_:for:)` or both is not shown in the excerpts.",
+        "What `PrivateChatThreads` holds beyond roots and runtime/stable id bindings, and whether it is sensitive, is not settled.",
+        "Which lifecycle events trigger the two mechanically counted lifecycle uses is not visible."
+      ],
+      "purpose": "Inferred from the code, since no doc paragraph names it: it keeps the private thread index for a chat scope across launches, so the person running Portal does not lose the mapping between thread roots and their runtime and stable ids. Without it the index would start empty each time. A corrupt stored value degrades to an empty index rather than blocking chat.",
+      "source_revision": "77847d0126061f54e251a9bb4cc17c81039ad0b8",
+      "summary": "`PrivateChatThreadStore` is a struct over `UserDefaults` that loads and saves a JSON-encoded `PrivateChatThreads` value per `ChatHomeScope`, under `scope.threadStorageKey`. `load(for:)` returns an empty `PrivateChatThreads` when no data exists or decoding fails, logging the failure through `PortalLogger`; `save(_:for:)` logs encode failures. A `DEBUG` UI-test path returns a synthetic fixture."
     },
     {
       "cited_hash": "38b41c8e1057cb8ed49f10ab8a3c99cc8889135c467ba57dce0de6ef68854596",
@@ -6201,7 +6466,7 @@
         {
           "line": 74,
           "path": "Sources/Portal/Services/CurriculumStore.swift",
-          "text": "/// Every persisted course, newest first \u2014 the order the Learning page shows."
+          "text": "/// Every persisted course, newest first — the order the Learning page shows."
         },
         {
           "line": 98,
@@ -6264,7 +6529,7 @@
         {
           "line": 29,
           "path": "Sources/Portal/Services/KeychainStore.swift",
-          "text": "/// these, and \"must not\" was previously only a convention \u2014 which failed:"
+          "text": "/// these, and \"must not\" was previously only a convention — which failed:"
         },
         {
           "line": 44,
