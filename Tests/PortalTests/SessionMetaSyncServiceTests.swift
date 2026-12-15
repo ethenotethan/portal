@@ -64,6 +64,24 @@ internal struct SessionMetaSyncServiceTests {
         #expect(result.localHadNewer)
     }
 
+    @Test("equal timestamps keep divergent local metadata and request reconciliation")
+    internal func equalTimestampConflictKeepsLocalValue() {
+        let timestamp = Date(timeIntervalSince1970: 100)
+        let local = SessionMetaSyncService.Document(
+            entries: ["shared": entry(title: "Local", updatedAt: timestamp)],
+            deviceID: "local-device"
+        )
+        let remote = SessionMetaSyncService.Document(
+            entries: ["shared": entry(title: "Remote", updatedAt: timestamp)],
+            deviceID: "remote-device"
+        )
+
+        let result = SessionMetaSyncService.merge(local: local, remote: remote)
+
+        #expect(result.merged.entries == local.entries)
+        #expect(result.localHadNewer)
+    }
+
     @Test("identical entries do not request a redundant push")
     internal func identicalEntriesStaySettled() {
         let shared = entry(title: "Same", updatedAt: Date(timeIntervalSince1970: 100))
