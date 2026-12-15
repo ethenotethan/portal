@@ -129,6 +129,19 @@ internal struct SessionHealthAssessorTests {
         #expect(assess([sample(at: 0, pending: 30), sample(at: 30, pending: 40)]) == ["pending-rpc-pool"])
     }
 
+    @Test("pending RPC diagnostics explain when gateway state is unavailable")
+    internal func pendingPoolWithoutGatewayState() throws {
+        var previous = sample(at: 0, pending: 30)
+        previous.gatewayState = nil
+        var latest = sample(at: 30, pending: 40)
+        latest.gatewayState = nil
+
+        let finding = try #require(SessionHealthAssessor.assess([previous, latest], now: latest.timestamp).first)
+
+        #expect(finding.rule == "pending-rpc-pool")
+        #expect(finding.reason == "40 pending requests for two consecutive samples (gateway n/a)")
+    }
+
     @Test("web views: too many alive, or growing every sample for ten samples")
     internal func webViews() {
         #expect(assess([sample(at: 0, webViews: 11)]) == ["webviews-alive"])
