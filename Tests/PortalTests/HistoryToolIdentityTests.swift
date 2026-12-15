@@ -177,4 +177,20 @@ internal struct HistoryToolIdentityTests {
         let last = try #require(ChatViewModel.parseHistoryMessages(raw).last)
         #expect(Set(last.toolCalls.map(\.id)).count == 2)
     }
+
+    @MainActor
+    @Test internal func toolOnlyTurnCannotBorrowAnAdjacentReply() {
+        let raw = [user("First prompt"), assistant("First answer"),
+                   user("Work without a reply"), tool("Read"), tool("Grep"),
+                   user("Third prompt"), assistant("Third answer")]
+        let gateway = ChatViewModel.parseHistoryMessages(raw)
+        let cached = [ChatMessage(role: .assistant, content: "First answer, cached in full"),
+                      ChatMessage(role: .assistant, content: "Third answer, cached in full")]
+        let merged = ChatViewModel.mergeHistory(gateway: gateway, local: cached)
+        #expect(merged.filter { $0.role == .assistant }.map(\.content) ==
+                ["First answer, cached in full", "", "Third answer, cached in full"])
+        let activity = PrivateThreadActivity(messages: merged, tools: [], streamingMessageID: nil, live: false).graph
+        #expect(activity.turns.map(\.prompt) == ["Work without a reply"])
+        #expect(activity.turns.flatMap(\.nodes).map(\.name) == ["Read", "Grep"])
+    }
 }

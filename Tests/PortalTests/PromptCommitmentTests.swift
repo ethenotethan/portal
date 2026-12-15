@@ -16,5 +16,13 @@ internal struct PromptCommitmentTests {
         #expect(item.sourceSessionID == "durable-a")
         #expect(!item.canClose)
         #expect(item.status.label == "Working")
+        var edited = item
+        edited.completionEvidence = """
+            Review https://example.com/project/pull/93 and https://example.com/project/pull/97.
+            Duplicate https://example.com/project/pull/93; not http://example.com/unsafe.
+            """
+        #expect(edited.evidenceLinks.map(\.absoluteString) == [
+            "https://example.com/project/pull/93", "https://example.com/project/pull/97"
+        ])
     }
 }

@@ -1322,7 +1322,10 @@ client.eventStream
         // stamp, so the turn never settled. That is why this needed a long
         // session (7+ warm states to trigger eviction at all) and a click away
         // and back (the snapshot that runs it) to reproduce.
-        warmIDs.removeAll { sessionStates[$0]?.isStreaming == true }
+        warmIDs.removeAll { id in
+            guard let state = sessionStates[id] else { return false }
+            return state.isStreaming || hasPendingWorker(in: state.messages, runtimeID: runtimeSessionID(for: id))
+        }
         // Restore lazily reloads from ChatHistoryStore, so eviction only
         // costs a disk read on the next switch back to that session.
         let excess = warmIDs.count + 1 - Self.maxWarmSessionStates
@@ -1513,8 +1516,10 @@ client.eventStream
     func beginSwitchToSession(key: String) -> Int {
         flushPendingVisibleEventDeltas()
         snapshotCurrentSessionState()
+        // Keep private transcripts searchable while warm; the normal cache cap still applies.
         if let oldDisplayID = sessionID.map({ displaySessionID(for: $0) }),
            oldDisplayID != key,
+           !privateThreadSessions.contains(oldDisplayID),
            var oldState = sessionStates[oldDisplayID],
            !oldState.isStreaming {
             oldState.messages = []
@@ -2118,13 +2123,34 @@ client.eventStream
             // and writing it to `messages` would replace the visible transcript
             // with another session's.
             guard generation == sessionSwitchGeneration, sessionID == sid else { return }
-            let streaming = messages.filter { $0.isStreaming }
-            self.messages = parsed + streaming
+            guard isStreaming else { return }
+            self.messages = Self.remoteTurnHistory(gateway: parsed, local: messages)
             snapshotCurrentSessionState()
         } catch {
             // Non-critical — the stream still renders, only the remote user
             // prompt may be missing until the next resume.
         }
+    }
+
+    /// Async delegation can open a new parent turn and trigger a history fetch
+    /// before the worker's terminal frame is applied. Keep the original message
+    /// and tool IDs, rather than reattaching its worker to a parsed reply.
+    nonisolated internal static func remoteTurnHistory(gateway: [ChatMessage], local: [ChatMessage]) -> [ChatMessage] {
+        let streaming = local.filter(\.isStreaming)
+        guard let owner = local.lastIndex(where: { !$0.isStreaming && !$0.attachedRuns.isEmpty }) else {
+            return gateway + streaming
+        }
+        let prefix = local[...owner]
+        let authored = prefix.filter { !isToolOnlyHistoryRow($0) }
+        let persisted = gateway.indices.lazy.filter { !isToolOnlyHistoryRow(gateway[$0]) }.prefix(authored.count)
+        guard persisted.count == authored.count, let boundary = persisted.last,
+              zip(authored, persisted).allSatisfy({ message, index in
+                  message.role == gateway[index].role && message.content == gateway[index].content
+              }) else {
+            // No safe join for a divergent refresh; retain the in-memory turn.
+            return local
+        }
+        return Array(prefix) + gateway.dropFirst(boundary + 1) + streaming
     }
 
     /// Parse gateway history messages into ChatMessage array.
@@ -2148,7 +2174,9 @@ client.eventStream
         // local message — not just its text — because delivered attachments
         // carry stable IDs that point at their persisted download-cache files.
         var localByRole: [ChatMessage.Role: [ChatMessage]] = [:]
-        for message in local { localByRole[message.role, default: []].append(message) }
+        for message in local where !isToolOnlyHistoryRow(message) {
+            localByRole[message.role, default: []].append(message)
+        }
         var cursor: [ChatMessage.Role: Int] = [:]
 
         let gatewayWorkerIDs = Set(gateway.flatMap { $0.attachedRuns.map(\.id) })
@@ -2173,6 +2201,9 @@ client.eventStream
                 cached.ownerSessionID = locator.ownerSessionID
                 merged[i].attachedRuns[j] = cached
             }
+            // Tool-only rows are activity carriers, not authored replies. They
+            // must not consume a cached reply's slot or inherit its body.
+            guard !isToolOnlyHistoryRow(merged[i]) else { continue }
             let role = merged[i].role
             let idx = cursor[role, default: 0]
             cursor[role] = idx + 1
@@ -2198,6 +2229,10 @@ client.eventStream
             }
         }
         return merged
+    }
+
+    nonisolated private static func isToolOnlyHistoryRow(_ message: ChatMessage) -> Bool {
+        message.role == .assistant && message.content.isEmpty && !message.toolCalls.isEmpty
     }
 
     /// Enrich a resumed gateway transcript from both local snapshots. The disk
@@ -2301,7 +2336,19 @@ client.eventStream
         var replyIndices: [Int: Int] = [:]
         var runsByAuthoredRow: [Int: [AttachedRun]] = [:]
         var currentToolCalls: [ToolCallRecord] = []
-        /// History entries carry no tool_call_id, so the id is synthesized — and
+        var lastReplyInTurn: Int?
+        func flushToolCalls() {
+            guard !currentToolCalls.isEmpty else { return }
+            if let lastReplyInTurn {
+                messages[lastReplyInTurn].toolCalls.append(contentsOf: currentToolCalls)
+            } else {
+                var activity = ChatMessage(role: .assistant, content: "", status: "complete")
+                activity.toolCalls = currentToolCalls
+                messages.append(activity)
+            }
+            currentToolCalls.removeAll()
+        }
+        /// Older history entries carry no tool_call_id, so the id is synthesized — and
         /// it must be UNIQUE, because it becomes SwiftUI's `ForEach` identity in
         /// the tool trail. It used to be `hist_\(messages.count)`, which does not
         /// change across a run of consecutive tool entries: every tool in a turn
@@ -2323,6 +2370,8 @@ client.eventStream
                 let text = raw["text"]?.stringValue ?? ""
                 guard !text.isEmpty else { continue }
                 if raw["display_kind"]?.stringValue != "steer" {
+                    flushToolCalls()
+                    lastReplyInTurn = nil
                     if case .int(let rowID) = raw["row_id"], rowID > 0 {
                         currentAuthoredRow = rowID
                     } else {
@@ -2332,25 +2381,20 @@ client.eventStream
                 messages.append(ChatMessage(role: .user, content: text, sentAt: historyTimestamp(raw)))
 
             case "assistant":
-                // Flush any pending tool calls before this assistant message
-                if !currentToolCalls.isEmpty {
-                    if let lastIdx = messages.lastIndex(where: { $0.role == .assistant }) {
-                        messages[lastIdx].toolCalls = currentToolCalls
-                    }
-                    currentToolCalls = []
-                }
-
                 // Fall back to a preview field if the gateway omitted full text
                 // (some history responses are preview-only). mergeHistory then
                 // upgrades this to the full local content when available.
                 let text = raw["text"]?.stringValue ?? raw["preview"]?.stringValue ?? ""
                 guard !text.isEmpty else { continue }
+                if lastReplyInTurn != nil { flushToolCalls() }
                 var message = ChatMessage(role: .assistant, content: text, status: "complete", sentAt: historyTimestamp(raw))
                 message.attachments = MediaParser.extractAttachments(from: text)
                 if let currentAuthoredRow {
                     replyIndices[currentAuthoredRow] = messages.count
                 }
+                lastReplyInTurn = messages.count
                 messages.append(message)
+                flushToolCalls()
 
             case "tool":
                 let name = raw["name"]?.stringValue ?? "tool"
@@ -2375,12 +2419,7 @@ client.eventStream
             }
         }
 
-        // Flush remaining tool calls
-        if !currentToolCalls.isEmpty {
-            if let lastIdx = messages.lastIndex(where: { $0.role == .assistant }) {
-                messages[lastIdx].toolCalls = currentToolCalls
-            }
-        }
+        flushToolCalls()
 
         // The authored row is the join key; render once under the last visible reply in that turn.
         for (rowID, runs) in runsByAuthoredRow {
@@ -2502,14 +2541,20 @@ client.eventStream
         return outcome
     }
 
-    internal func privateThreadActivity(expectedKey: String) -> (messages: [ChatMessage], tools: [ToolCallRecord], live: Bool)? {
-        guard let sessionID, displaySessionID(for: sessionID) == expectedKey else { return nil }
-        let tools = activeToolCalls.values.sorted {
-            let left = $0.startedAt ?? .distantPast
-            let right = $1.startedAt ?? .distantPast
-            return left == right ? $0.id < $1.id : left < right
-        }
-        return (messages, tools, isStreaming)
+    /// Read only the transcript already held for this private thread. Search
+    /// must never resume a session, touch the disk cache or change selection.
+    internal func cachedPrivateThreadMessages(for key: String) -> [ChatMessage] {
+        let displayID = displaySessionID(for: key)
+        guard privateThreadSessions.contains(displayID) else { return [] }
+        if let sessionID, displaySessionID(for: sessionID) == displayID, isSessionReady { return messages }
+        return sessionStates[displayID]?.messages ?? []
+    }
+
+    internal func privateThreadActivity(expectedKey: String) -> PrivateThreadActivity? {
+        guard let sessionID, displaySessionID(for: sessionID) == expectedKey,
+              privateThreadSessions.contains(expectedKey) else { return nil }
+        return PrivateThreadActivity(messages: messages, tools: isStreaming ? Array(activeToolCalls.values) : [],
+                                     streamingMessageID: isStreaming ? streamingMessageID : nil, live: isStreaming)
     }
 
     internal var supportsPrivateBusyReplies: Bool { gatewayClient is any PrivateThreadBusyBackend }
@@ -4359,16 +4404,14 @@ client.eventStream
             // assistant shell; the high-frequency thinking/progress events
             // stay off the transcript publish path.
             if event.updatesAttachedRun, runtimeSessionID(for: displayID) == eventSessionID,
-               let messageID = state.streamingMessageID,
-               let index = state.messages.lastIndex(where: { $0.id == messageID }),
-               AttachedRun.apply(event, to: &state.messages[index].attachedRuns) {
-                for runIndex in state.messages[index].attachedRuns.indices
-                    where state.messages[index].attachedRuns[runIndex].ownerSessionID == nil {
-                    state.messages[index].attachedRuns[runIndex].ownerSessionID = eventSessionID
-                }
+               let index = applyAttachedWorkerEvent(event, runtimeID: eventSessionID, state: &state) {
+                let message = state.messages[index]
                 sessionStates[displayID] = state
-                if isVisible, let visibleIndex = messages.lastIndex(where: { $0.id == messageID }) {
-                    messages[visibleIndex].attachedRuns = state.messages[index].attachedRuns
+                if isVisible, let visibleIndex = messages.lastIndex(where: { $0.id == message.id }) {
+                    messages[visibleIndex].attachedRuns = message.attachedRuns
+                    if !message.isStreaming { saveHistoryDebounced() }
+                } else if !state.isStreaming, case .subagentComplete = event {
+                    ChatHistoryStore.shared.saveMessages(state.messages, forSession: displayID)
                 }
             }
             return
@@ -4751,11 +4794,13 @@ client.eventStream
                 // stable id, and a fresh private thread whose async disk save may
                 // still be pending when the user immediately opens it. Retain both
                 // until resume can transfer completion-only metadata such as sentAt.
+                // A delegated worker can also outlive its parent response.
                 let awaitsRuntimeBinding = pendingResumeKey != nil
                     && stableSessionByGatewayID[eventSessionID] == nil
                 let awaitsFreshThreadOpen = freshThreadRuntimes.contains(eventSessionID)
-                slimState.messages = state.isStreaming || awaitsRuntimeBinding || awaitsFreshThreadOpen
-                    ? state.messages : []
+                let retainsWorker = hasPendingWorker(in: state.messages, runtimeID: eventSessionID)
+                let retainMessages = state.isStreaming || awaitsRuntimeBinding || awaitsFreshThreadOpen || retainsWorker
+                slimState.messages = retainMessages ? state.messages : []
                 slimState.isStreaming = state.isStreaming
                 slimState.isSessionReady = state.isSessionReady
                 slimState.approvalQueue = state.approvalQueue
@@ -4849,15 +4894,56 @@ client.eventStream
         }
     }
 
+    private func hasPendingWorker(in messages: [ChatMessage], runtimeID: String) -> Bool {
+        messages.contains { message in
+            message.attachedRuns.contains { $0.ownerSessionID == runtimeID && $0.status.isLive }
+        }
+    }
+
+    /// Look up existing ownership before looking at the streaming shell. Only
+    /// spawn/start can establish an attachment, never a tool or completion.
+    private func applyAttachedWorkerEvent(_ event: GatewayEvent, runtimeID: String,
+                                          state: inout SessionRuntimeState) -> Int? {
+        let workerID: String?
+        let admitsWorker: Bool
+        switch event {
+        case .subagentSpawnRequested(let payload), .subagentStart(let payload):
+            workerID = payload.subagentID
+            admitsWorker = true
+        case .subagentTool(let payload):
+            workerID = payload.subagentID
+            admitsWorker = false
+        case .subagentComplete(let payload):
+            workerID = payload.subagentID
+            admitsWorker = false
+        default:
+            return nil
+        }
+        guard let workerID, !workerID.isEmpty else { return nil }
+        if let index = state.messages.lastIndex(where: { message in
+            message.attachedRuns.contains { $0.id == workerID && $0.ownerSessionID == runtimeID }
+        }) {
+            return AttachedRun.apply(event, to: &state.messages[index].attachedRuns) ? index : nil
+        }
+        guard admitsWorker, state.isStreaming, let messageID = state.streamingMessageID,
+              let index = state.messages.lastIndex(where: { $0.id == messageID }),
+              !state.messages[index].attachedRuns.contains(where: { $0.id == workerID }) else { return nil }
+        let dispatchID = delegatingToolID(in: state.activeToolCalls, requireDispatch: true)
+        guard AttachedRun.apply(event, to: &state.messages[index].attachedRuns, dispatchToolID: dispatchID),
+              let runIndex = state.messages[index].attachedRuns.indices.last else { return nil }
+        state.messages[index].attachedRuns[runIndex].ownerSessionID = runtimeID
+        return index
+    }
+
     /// The main-chain tool call a subagent spawn should attach to: the
     /// currently-running delegate/dispatch tool, falling back to the most
     /// recently started running tool (spawns only ever occur inside one).
-    private func delegatingToolID(in toolCalls: [String: ToolCallRecord]) -> String? {
+    private func delegatingToolID(in toolCalls: [String: ToolCallRecord], requireDispatch: Bool = false) -> String? {
         let running = toolCalls.values.filter { !$0.isComplete }
         let delegates = running.filter {
             ThoughtGraphLayoutEngine.ToolCategory.classify(name: $0.name) == .agent
         }
-        let pool = delegates.isEmpty ? running : delegates
+        let pool = delegates.isEmpty && !requireDispatch ? running : delegates
         return pool.max(by: {
             ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast)
         })?.id
@@ -4912,6 +4998,14 @@ client.eventStream
         if let eventSessionID, !eventSessionID.isEmpty {
             applySessionEvent(event, to: eventSessionID)
             return
+        }
+
+        if let sessionID, privateThreadSessions.contains(displaySessionID(for: sessionID)) {
+            // Legacy unscoped tool events do not establish private-thread ownership.
+            switch event {
+            case .toolStart, .toolComplete, .toolProgress, .toolOutputRisk: return
+            default: break
+            }
         }
 
         guard shouldApplyGlobalEvent(event) || sessionID != nil else {

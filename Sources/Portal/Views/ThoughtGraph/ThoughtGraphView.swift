@@ -980,7 +980,7 @@ internal struct ThoughtGraphView: View {
                 .foregroundStyle(Theme.secondary)
 
             if isStreaming {
-                Text("Thoughts and tool calls will appear here as the agent works")
+                Text("Tool calls will appear here as the agent works")
                     .font(.caption)
                     .foregroundStyle(Theme.tertiary)
             }
@@ -993,9 +993,10 @@ internal struct ThoughtGraphView: View {
     private var headerBar: some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                Text("Agent Thought Graph")
+                Text("Activity")
                     .font(.headline)
                     .foregroundStyle(Theme.primary)
+                    .accessibilityAddTraits(.isHeader)
 
                 if isStreaming {
                     Circle()

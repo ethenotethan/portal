@@ -30,6 +30,41 @@ internal struct CommitmentFollowDecision: Decodable, Sendable {
 }
 
 extension CommitmentRPCGateway {
+    internal func commitmentAssociate(_ item: PromptCommitment, association: CommitmentAssociation) async throws -> PromptCommitment {
+        let links = association.pullRequests.compactMap(CommitmentAssociation.canonicalPullRequest)
+        guard !association.sourceID.isEmpty, CommitmentAssociation.validKey(association.project),
+              CommitmentAssociation.validKey(association.outcome), links.count == association.pullRequests.count,
+              links.count <= 8 else { throw GatewayError.invalidResponse("Invalid thread, project/outcome key, or pull request URL") }
+        let result = try await commitmentMutation("commitments.associate", item: item, changes: [
+            "source_session_id": AnyCodable(association.sourceID), "project_key": AnyCodable(association.project),
+            "outcome_key": AnyCodable(association.outcome), "pull_requests": .array(links.map { AnyCodable($0) })
+        ])
+        guard result.sourceSessionIDs?.contains(association.sourceID) == true, result.projectKey == association.project,
+              result.outcomeKey == association.outcome, Set(links).isSubset(of: Set(result.pullRequests ?? [])) else {
+            throw GatewayError.invalidResponse("The gateway did not confirm the association")
+        }
+        return result
+    }
+
+    internal func commitmentReconcile(_ item: PromptCommitment) async throws -> PromptCommitment {
+        try await commitmentMutation("commitments.reconcile", item: item, timeout: 35)
+    }
+
+    private func commitmentMutation(_ method: String, item: PromptCommitment, changes: [String: AnyCodable] = [:],
+                                    timeout: Double? = nil) async throws -> PromptCommitment {
+        var params = changes
+        params["commitment_id"] = AnyCodable(item.id)
+        params["revision"] = AnyCodable(item.revision)
+        guard let value = try await commitmentRPC(method, params: params, timeout: timeout)?["commitment"] else {
+            throw GatewayError.invalidResponse("The gateway did not confirm the Commitment operation")
+        }
+        let result = try JSONDecoder().decode(PromptCommitment.self, from: JSONEncoder().encode(value))
+        guard result.id == item.id, result.sourceSessionID == item.sourceSessionID, result.revision >= item.revision else {
+            throw GatewayError.invalidResponse("Mismatched Commitment response")
+        }
+        return result
+    }
+
     internal func commitmentPushMuted(_ item: PromptCommitment) async throws -> Bool {
         try await pushMuteRPC("commitments.push.get_mute", item: item)
     }
@@ -85,15 +120,35 @@ extension CommitmentRPCGateway {
         return try JSONDecoder().decode([PromptCommitment].self, from: JSONEncoder().encode(result["commitments"]))
     }
 
+    /// This is an advertisement for the scoped list shape, not an RPC name.
+    internal func advertisesScheduledCommitmentReviews() async throws -> Bool {
+        guard let result = try await commitmentRPC("gateway.capabilities", params: [:]) else { return false }
+        return result["capability_names"]?.arrayValue?.contains {
+            $0.stringValue == "commitments.idle_attempts"
+        } == true
+    }
+
+    internal func scheduledCommitmentReviews(source: String) async throws -> [CommitmentReviewActivity] {
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let result = try await commitmentRPC("commitments.list", params: ["source_session_id": AnyCodable(source)]),
+              result["supported"]?.boolValue == true else { return [] }
+        return CommitmentReviewActivity.project(result, source: source)
+    }
+
     /// Pass only the thread index for this connection's gateway/profile. Treat
     /// the result as a replacement snapshot so reconnect cannot append duplicates.
-    internal func commitmentThreadReplies(in threads: PrivateChatThreads) async throws -> [UUID: [CommitmentThreadReply]] {
-        guard let result = try await commitmentRPC("commitments.list", params: [:]) else { return [:] }
+    internal func commitmentThreadSnapshot(in threads: PrivateChatThreads) async throws -> CommitmentThreadSnapshot {
+        guard let result = try await commitmentRPC("commitments.list", params: [:]) else { return .init() }
         let reminders = result["reminders"]?.arrayValue ?? []
         let progress = result["progress_updates"]?.arrayValue ?? []
-        guard !reminders.isEmpty || !progress.isEmpty else { return [:] }
         let items = try JSONDecoder().decode([PromptCommitment].self, from: JSONEncoder().encode(result["commitments"]))
         let itemsByID = Dictionary(grouping: items, by: \.id)
+        var commitments: [UUID: [PromptCommitment]] = [:]
+        for item in items where itemsByID[item.id]?.count == 1 {
+            let sources = Set([item.sourceSessionID] + (item.sourceSessionIDs ?? []))
+            let roots = Set(sources.compactMap { threads.rootID(forCommitmentSource: $0) })
+            for rootID in roots { commitments[rootID, default: []].append(item) }
+        }
         var seen = Set<CommitmentThreadReply.ID>()
         var replies: [UUID: [CommitmentThreadReply]] = [:]
         for reminder in reminders {
@@ -124,12 +179,13 @@ extension CommitmentRPCGateway {
             guard seen.insert(id).inserted else { continue }
             replies[rootID, default: []].append(CommitmentThreadReply(id: id, createdAt: createdAt, text: text))
         }
-        return replies.mapValues { rows in
+        let sorted = replies.mapValues { rows in
             rows.sorted {
                 ($0.createdAt, $0.id.due ?? -.infinity, $0.id.commitmentID, $0.id.updateID ?? "")
                     < ($1.createdAt, $1.id.due ?? -.infinity, $1.id.commitmentID, $1.id.updateID ?? "")
             }
         }
+        return .init(commitments: commitments, replies: sorted)
     }
 
     internal func commitmentCapture(sessionID: String, text: String) async throws -> PromptCommitment? {

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A worker on a parent turn. The worker ID is not a resumable child session key.
-internal struct AttachedRun: Identifiable, Codable, Equatable {
+internal struct AttachedRun: Identifiable, Codable, Hashable {
     internal enum Status: String, Codable {
         case unknown, queued, running, completed, failed, error, timeout, interrupted, finished
 
@@ -15,10 +15,12 @@ internal struct AttachedRun: Identifiable, Codable, Equatable {
         }
     }
 
-    internal struct Output: Codable, Equatable {
+    internal struct Output: Codable, Hashable {
         internal let tool: String
         internal let preview: String
         internal let isError: Bool
+        internal var observedAt: Date?
+        internal var observationID: UUID?
     }
 
     internal let id: String
@@ -30,6 +32,10 @@ internal struct AttachedRun: Identifiable, Codable, Equatable {
     internal var summary: String?
     internal var activity: [Output] = []
     internal var outputTail: [Output] = []
+    internal var startedAt: Date?
+    internal var completedAt: Date?
+    internal var dispatchToolID: String?
+    internal var parentWorkerID: String?
 
     internal var title: String { goal.isEmpty ? "Delegated run" : goal }
 
@@ -38,12 +44,17 @@ internal struct AttachedRun: Identifiable, Codable, Equatable {
     }
 
     /// Only lifecycle and tool observations; reasoning stays on its existing path.
-    internal static func apply(_ event: GatewayEvent, to runs: inout [Self]) -> Bool {
+    internal static func apply(_ event: GatewayEvent, to runs: inout [Self], dispatchToolID: String? = nil) -> Bool {
         switch event {
         case .subagentSpawnRequested(let payload), .subagentStart(let payload):
             guard let id = payload.subagentID, !id.isEmpty else { return false }
             return update(id, in: &runs) { run in
-                if case .subagentStart = event { run.status = .running }
+                if case .subagentStart = event {
+                    run.status = .running
+                    run.startedAt = run.startedAt ?? Date()
+                }
+                run.dispatchToolID = run.dispatchToolID ?? dispatchToolID
+                run.parentWorkerID = run.parentWorkerID ?? payload.parentID
                 if !payload.goal.isEmpty { run.goal = String(payload.goal.prefix(2_000)) }
                 run.childSessionID = payload.childSessionID ?? run.childSessionID
                 run.model = payload.model ?? run.model
@@ -55,6 +66,7 @@ internal struct AttachedRun: Identifiable, Codable, Equatable {
             return update(id, in: &runs) { run in
                 let status = payload.status.flatMap(Status.init(rawValue:)) ?? .finished
                 run.status = status.isLive ? .finished : status
+                run.completedAt = Date()
                 if run.goal.isEmpty { run.goal = String(payload.goal.prefix(2_000)) }
                 run.childSessionID = payload.childSessionID ?? run.childSessionID
                 run.summary = payload.summary.map { String($0.prefix(12_000)) }
@@ -64,7 +76,9 @@ internal struct AttachedRun: Identifiable, Codable, Equatable {
             guard let id = payload.subagentID, let index = runs.firstIndex(where: { $0.id == id }),
                   runs[index].status.isLive, let tool = payload.toolName, !tool.isEmpty else { return false }
             let preview = String((payload.toolPreview ?? payload.text ?? "").prefix(1_000))
-            runs[index].activity.append(Output(tool: tool, preview: preview, isError: false))
+            // This frame reports a tool observation, not a measured duration or outcome.
+            runs[index].activity.append(Output(tool: tool, preview: preview, isError: false,
+                                               observedAt: Date(), observationID: UUID()))
             if runs[index].activity.count > 12 { runs[index].activity.removeFirst() }
             return true
         default:

@@ -59,7 +59,7 @@ internal struct CommitmentLiveIntegrationTests {
         let env = ProcessInfo.processInfo.environment
         let phase = try #require(env["COMMITMENT_E2E_PHASE"])
         let url = try #require(URL(string: env["COMMITMENT_E2E_URL"] ?? "ws://127.0.0.1:18783/v1/ws"))
-        let client = GatewayClient(gatewayURL: url, apiKey: "")
+        let client = GatewayClient(gatewayURL: url, apiKey: env["COMMITMENT_E2E_API_KEY"] ?? "")
         client.onLog = { message, _ in print("COMMITMENT_CLIENT \(message)") }
         client.connect()
         defer { client.disconnect() }
@@ -113,10 +113,11 @@ internal struct CommitmentLiveIntegrationTests {
             threads.resolveStableID("commitment-source-a", forRuntime: "old-runtime-a")
             threads.resolveStableID("commitment-source-b", forRuntime: "old-runtime-b")
             let restored = try JSONDecoder().decode(PrivateChatThreads.self, from: JSONEncoder().encode(threads))
-            let projected = try await client.commitmentThreadReplies(in: restored)
-            #expect(projected[b.id] == nil)
-            #expect(projected[a.id]?.map(\.id.commitmentID) == [due.id])
-            #expect(try await client.commitmentThreadReplies(in: restored) == projected)
+            let projected = try await client.commitmentThreadSnapshot(in: restored)
+            #expect(projected.replies[b.id] == nil && projected.commitments[b.id] == nil)
+            #expect(projected.replies[a.id]?.map(\.id.commitmentID) == [due.id])
+            #expect(projected.commitments[a.id] == [due])
+            #expect(try await client.commitmentThreadSnapshot(in: restored) == projected)
             let resumed = try await client.resumeSession(key: due.sourceSessionID)
             var history = resumed.messages
             for _ in 0..<30 where history.isEmpty {

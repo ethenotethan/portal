@@ -6,6 +6,12 @@ internal struct PrivateChatThreadView: View {
     @State private var switchingModel = false
     @State private var modelNotice: String?
     @State private var modelConfirmation: ModelSwitchConfirmation?
+    #if os(macOS)
+    @State private var visibleRow: TranscriptRow?
+    @State private var followingTail = true
+
+    private enum TranscriptRow: Hashable { case root, message(UUID), update(CommitmentThreadReply.ID), tail }
+    #endif
     internal let root: PrivateChatThreads.Root
     internal let persona: Persona
     internal let ready: Bool
@@ -14,10 +20,15 @@ internal struct PrivateChatThreadView: View {
     internal let error: String?
     internal let busyReplyNotice: String?
     internal let sendingBusyReply: Bool
-    internal let commitment: PromptCommitment?
+    internal let commitments: [PromptCommitment]
+    internal let focusedCommitment: PromptCommitment?
     internal let followControl: CommitmentFollowControl?
     internal let commitmentUpdates: [CommitmentThreadReply]
+    internal let scheduledReviews: [CommitmentReviewActivity]
+    internal let openCommitment: (PromptCommitment) -> Void
     @Binding internal var draft: String
+    internal let toggleExpansion: (() -> Void)?
+    internal let expanded: Bool
     internal let close: () -> Void
     internal let profile: () -> Void
     internal let ownProfile: () -> Void
@@ -43,41 +54,48 @@ internal struct PrivateChatThreadView: View {
                         showsActivity.toggle()
                     } label: {
                         Label("Session activity", systemImage: showsActivity ? "chevron.down" : "chevron.right")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 32, minHeight: 28)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .help(showsActivity ? "Hide session activity" : "Show session activity")
+                    .accessibilityLabel("Session activity")
                     .accessibilityValue(showsActivity ? "Expanded" : "Collapsed")
                     .accessibilityIdentifier("portalThreadSessionActivity")
                 }
+                #if os(macOS)
+                if let toggleExpansion {
+                    Button(expanded ? "Restore Split" : "Expand Thread",
+                           systemImage: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                           action: toggleExpansion)
+                        .labelStyle(.iconOnly)
+                        .help(expanded ? "Restore Split" : "Expand Thread")
+                        .accessibilityIdentifier("portalExpandThread")
+                }
+                Button("Back to Chat", systemImage: "chevron.left", action: close)
+                    .help("Back to Chat")
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("portalCloseThread")
+                #else
                 Button("Close Thread", systemImage: "xmark", action: close)
                     .labelStyle(.iconOnly)
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("portalCloseThread")
+                #endif
             }
             .padding(14)
             Divider()
-            if let commitment {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(commitment.status.label, systemImage: "flag.fill")
-                        .font(.caption.bold()).foregroundStyle(Theme.accent)
-                    Text(commitment.desiredResult).font(.subheadline.bold())
-                        .accessibilityIdentifier("portalThreadCommitment")
-                    Text(commitment.nextAction).font(.caption).foregroundStyle(.secondary)
-                    if let followControl {
-                        followControl.id(followControl.identity)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-            }
+            linkedCommitments
             transcript
+                .frame(minHeight: showsActivity ? 60 : nil)
             if showsActivity, ready, let key = root.sessionKey,
                let activity = chat.privateThreadActivity(expectedKey: key) {
                 Divider()
-                activityPane(messages: activity.messages, tools: activity.tools, live: activity.live)
-                    .frame(height: 320)
+                activityPane(activity)
+                    .id(key)
                     .background(Theme.surface.opacity(0.45))
             }
             Divider()
@@ -106,8 +124,44 @@ internal struct PrivateChatThreadView: View {
         }
     }
 
+    @ViewBuilder
+    private var linkedCommitments: some View {
+        if !commitments.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                if let primary = focusedCommitment ?? (commitments.count == 1 ? commitments.first : nil) {
+                    Label(primary.status.label, systemImage: "flag.fill")
+                        .font(.caption.bold()).foregroundStyle(Theme.accent)
+                    Text(primary.desiredResult).font(.subheadline.bold()).lineLimit(2)
+                        .accessibilityIdentifier("portalThreadCommitment")
+                    if primary.status != .closed && primary.status != .dropped {
+                        if let blocker = primary.blocker {
+                            Text(blocker).font(.caption.bold()).foregroundStyle(.secondary)
+                        }
+                        Text("\(primary.nextActor) · \(primary.nextAction)")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Button("View in Autopilot", systemImage: "arrow.up.right") { openCommitment(primary) }
+                        .accessibilityIdentifier("portalLinkedCommitment")
+                }
+                if commitments.count > 1 {
+                    Menu("Linked Commitments (\(commitments.count))", systemImage: "flag") {
+                        ForEach(commitments) { item in
+                            Button("\(item.status.label): \(item.desiredResult)") { openCommitment(item) }
+                        }
+                    }
+                }
+                if let followControl { followControl.id(followControl.identity) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+        }
+    }
+
     private var composer: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             if ready, let key = root.sessionKey { modelPicker(key: key) }
             if let modelNotice { Text(modelNotice).font(.caption).foregroundStyle(.secondary) }
             if running {
@@ -133,7 +187,8 @@ internal struct PrivateChatThreadView: View {
                                     (running && !canUseBusyActions), queuesReply: canUseBusyActions,
                                 send: canUseBusyActions ? { sendBusy(.queue) } : send)
         }
-        .padding(14)
+        .privateChatReadingGrid()
+        .padding(.vertical, 14)
     }
 
     private func modelPicker(key: String) -> some View {
@@ -178,59 +233,153 @@ internal struct PrivateChatThreadView: View {
         }
     }
 
-    private func activityPane(messages: [ChatMessage], tools: [ToolCallRecord], live: Bool) -> some View {
-        let completed = messages.filter { !$0.toolCalls.isEmpty || !$0.attachedRuns.isEmpty }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Label(live ? "Session is running" : "Recorded session activity",
-                      systemImage: live ? "waveform.path" : "clock.arrow.circlepath")
-                    .font(.subheadline.bold())
-                if completed.isEmpty && tools.isEmpty {
-                    Text(live ? "No tools have run yet." : "No tools or delegated work were recorded.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                if !tools.isEmpty {
-                    ToolTrailView(tools: tools, reasoning: nil, reasoningTokens: nil,
-                                  toolTokens: nil, isStreaming: live)
-                }
-                ForEach(completed.reversed()) { message in
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !message.toolCalls.isEmpty {
-                            ToolTrailView(tools: message.toolCalls, reasoning: nil, reasoningTokens: nil,
-                                          toolTokens: nil, isStreaming: false)
-                        }
-                        if !message.attachedRuns.isEmpty {
+    private func activityPane(_ activity: PrivateThreadActivity) -> some View {
+        let delegated = activity.messages.filter { !$0.attachedRuns.isEmpty }
+        let hasDetails = !scheduledReviews.isEmpty || !delegated.isEmpty
+        return Group {
+            if hasDetails {
+                // Give Activity one viewport. Separate vertical scroll views below the fixed
+                // chart can receive no height even though their section headings still fit.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        // Put the latest scheduled outcome in view even when the chart
+                        // is taller than the available viewport in a short split window.
+                        if !scheduledReviews.isEmpty { scheduledReviewActivity }
+                        activityGraph(activity)
+                        if !delegated.isEmpty {
+                            Divider()
                             Text("Delegated work").font(.caption.bold()).foregroundStyle(.secondary)
-                            AttachedRunCards(message: message, chat: chat)
+                                .padding(.horizontal, 14).padding(.top, 6)
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                ForEach(delegated.reversed()) { message in
+                                    AttachedRunCards(message: message, chat: chat)
+                                }
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 4)
                         }
                     }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
                 }
+                .accessibilityIdentifier("portalThreadActivityScroll")
+                .frame(maxHeight: activity.graph.turns.isEmpty ? 225 : 345)
+            } else {
+                activityGraph(activity)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("portalThreadSessionActivityPane")
+        .layoutPriority(hasDetails ? 1 : 0)
     }
 
-    private var transcript: some View {
+    private func activityGraph(_ activity: PrivateThreadActivity) -> some View {
+        let graph = activity.graph
+        return VStack(alignment: .leading, spacing: 0) {
+            if graph.turns.isEmpty {
+                Text("Activity").font(.headline).accessibilityAddTraits(.isHeader)
+                    .padding([.horizontal, .top], 12)
+                Text(activity.live ? "No tools have run yet." : "No tool calls were recorded.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .padding(12)
+            } else {
+                SessionThoughtGraphView(turns: graph.turns, isStreaming: graph.liveTurnID != nil,
+                                        compactActivity: true, liveTurnID: graph.liveTurnID)
+                    .frame(height: 215)
+                    .clipped()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("portalThreadActivityFlamechart")
+            }
+        }
+    }
+
+    private var scheduledReviewActivity: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            Text("Scheduled Commitment reviews")
+                .font(.caption.bold())
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 14)
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(scheduledReviews) { review in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label(review.state.label, systemImage: "clock.arrow.circlepath")
+                            .font(.callout)
+                        if let item = commitments.first(where: { $0.id == review.commitmentID }) {
+                            Text(item.desiredResult).font(.caption)
+                        }
+                        Text("Dispatched: \(Date(timeIntervalSince1970: review.startedAt).formatted())")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let finish = review.finishedAt {
+                            Text("Finished: \(Date(timeIntervalSince1970: finish).formatted())")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if review.progressUpdateID != nil {
+                            Text("Progress posted to this thread").font(.caption)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("portalScheduledCommitmentReview")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.bottom, 6)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("portalScheduledCommitmentReviews")
+    }
+
+    @ViewBuilder private var transcript: some View {
+        #if os(macOS)
+        if #available(macOS 15, *) {
+            ScrollViewReader { proxy in
+                transcriptScroll
+                    .scrollPosition(id: $visibleRow)
+                    .defaultScrollAnchor(.bottom, for: .initialOffset)
+                    .onScrollGeometryChange(for: TailGeometry.self) { geometry in
+                        TailGeometry(content: geometry.contentSize, viewport: geometry.containerSize,
+                                     nearEnd: geometry.contentSize.height - geometry.visibleRect.maxY <= 28)
+                    } action: { old, new in
+                        // Reflow isn't user intent. A reader who left the tail stays put.
+                        if new.content == old.content && new.viewport == old.viewport { followingTail = new.nearEnd }
+                    }
+                    .onChange(of: ready) { _, loaded in
+                        if loaded && followingTail { proxy.scrollTo(TranscriptRow.tail, anchor: .bottom) }
+                    }
+                    .onChange(of: replies.last?.id) { _, _ in
+                        if followingTail { proxy.scrollTo(TranscriptRow.tail, anchor: .bottom) }
+                    }
+                    .onChange(of: commitmentUpdates.last?.id) { _, _ in
+                        if followingTail { proxy.scrollTo(TranscriptRow.tail, anchor: .bottom) }
+                    }
+            }
+        } else {
+            transcriptScroll.scrollPosition(id: $visibleRow)
+        }
+        #else
+        transcriptScroll.defaultScrollAnchor(.bottom)
+        #endif
+    }
+
+    #if os(macOS)
+    private struct TailGeometry: Equatable {
+        let content: CGSize
+        let viewport: CGSize
+        let nearEnd: Bool
+    }
+    #endif
+
+    private var transcriptScroll: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 userRow(root.text, sentAt: root.sentAt, timestampID: "portalRootTimestamp")
+                    #if os(macOS)
+                    .id(TranscriptRow.root)
+                    #endif
                 Divider()
                 ForEach(replies) { message in
-                    if message.role == .user {
-                        userRow(message.content, sentAt: message.sentAt, timestampID: "portalFollowUpTimestamp")
-                    } else if PrivateThreadRichReply.Presentation(message: message).isVisible {
-                        VStack(alignment: .leading, spacing: 7) {
-                            assistantAuthor(sentAt: message.sentAt, timestampID: "portalReplyTimestamp")
-                            PrivateThreadRichReply(message: message) { attachmentID in
-                                await chat.downloadRemoteAttachment(attachmentID: attachmentID)
-                            }
-                        }
-                    }
+                    replyRow(message)
+                        #if os(macOS)
+                        .id(TranscriptRow.message(message.id))
+                        #endif
                 }
                 ForEach(commitmentUpdates) { update in
                     VStack(alignment: .leading, spacing: 7) {
@@ -244,12 +393,34 @@ internal struct PrivateChatThreadView: View {
                             .textSelection(.enabled)
                             .accessibilityIdentifier(update.isReminder ? "portalThreadReminder" : "portalThreadProgress")
                     }
+                    #if os(macOS)
+                    .id(TranscriptRow.update(update.id))
+                    #endif
+                }
+                #if os(macOS)
+                Color.clear.frame(height: 1).id(TranscriptRow.tail).accessibilityHidden(true)
+                #endif
+            }
+            #if os(macOS)
+            .scrollTargetLayout()
+            #endif
+            .privateChatReadingGrid()
+            .padding(.vertical, 16)
+        }
+        .accessibilityIdentifier("portalThreadTranscript")
+    }
+
+    @ViewBuilder private func replyRow(_ message: ChatMessage) -> some View {
+        if message.role == .user {
+            userRow(message.content, sentAt: message.sentAt, timestampID: "portalFollowUpTimestamp")
+        } else if PrivateThreadRichReply.Presentation(message: message).isVisible {
+            VStack(alignment: .leading, spacing: 7) {
+                assistantAuthor(sentAt: message.sentAt, timestampID: "portalReplyTimestamp")
+                PrivateThreadRichReply(message: message) { attachmentID in
+                    await chat.downloadRemoteAttachment(attachmentID: attachmentID)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
         }
-        .defaultScrollAnchor(.bottom)
     }
 
     private func assistantAuthor(sentAt: Date?, timestampID: String) -> some View {
@@ -270,7 +441,7 @@ internal struct PrivateChatThreadView: View {
     private func userRow(_ text: String, sentAt: Date?, timestampID: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             PrivateChatAuthor(sentAt: sentAt, timestampID: timestampID, profile: ownProfile)
-            Text(verbatim: text).textSelection(.enabled)
+            Text(verbatim: text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

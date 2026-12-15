@@ -8,23 +8,32 @@ final class GatewayCapabilitiesStore: ObservableObject {
     @Published private(set) var capabilities: GatewayCapabilities = .conservativeDefaults
     @Published private(set) var isRefreshing = false
     @Published private(set) var lastRefreshError: String?
+    @Published internal private(set) var resolvedConnection: UUID?
+    private var refreshingConnection: UUID?
 
     var hasImageInput: Bool { capabilities.hasImageInput }
     var hasACPImagePrompts: Bool { capabilities.hasACPImagePrompts }
 
     internal func reset(reason: String = "No harness connection") {
+        resolvedConnection = nil
+        refreshingConnection = nil
         capabilities = .fallback(reason: reason)
         lastRefreshError = nil
         isRefreshing = false
     }
 
     func refresh(using client: GatewayClient) async {
-        guard !isRefreshing else { return }
+        let connection = client.connectionInstanceID
+        guard refreshingConnection != connection else { return }
+        refreshingConnection = connection
         isRefreshing = true
-        defer { isRefreshing = false }
-
         let resolved = await client.capabilities()
+        guard refreshingConnection == connection else { return }
+        refreshingConnection = nil
+        isRefreshing = false
+        guard client.connectionInstanceID == connection else { return }
         capabilities = resolved
+        resolvedConnection = connection
 
         // The negotiated capability set drives whether whole features are even
         // offered (artifact intents among them), and until now it went nowhere a

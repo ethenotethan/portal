@@ -41,6 +41,8 @@ private final class QualificationWindowDelegate: NSObject, NSApplicationDelegate
 
 private struct CommitmentQualificationRoot: View {
     @StateObject private var client: GatewayClient
+    @State private var filter: PromptCommitment.Status?
+    @State private var detail: PromptCommitment?
     @State private var resumedSource = "No source resumed"
 
     init() {
@@ -58,8 +60,9 @@ private struct CommitmentQualificationRoot: View {
             Text("Synthetic qualification · production screen + live gateway")
                 .font(.caption).foregroundStyle(.secondary).padding(8)
             if case .connected = client.connectionState {
-                CommitmentInboxView(gateway: client) { source in
+                CommitmentInboxView(gateway: client, filter: $filter, hasThread: { _ in false }, onOpen: { item in
                     Task {
+                        let source = item.sourceSessionID
                         do {
                             let resumed = try await client.resumeSession(key: source)
                             resumedSource = "Resumed \(source) → \(resumed.sessionID)"
@@ -67,7 +70,7 @@ private struct CommitmentQualificationRoot: View {
                             resumedSource = error.localizedDescription
                         }
                     }
-                }
+                }, detail: $detail)
             } else {
                 ProgressView("Connecting to isolated backend")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
