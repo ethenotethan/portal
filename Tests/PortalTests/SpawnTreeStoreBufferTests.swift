@@ -50,4 +50,31 @@ internal struct SpawnTreeStoreBufferTests {
         #expect(store.bufferedEventCount(for: "fresh") == 0)
         #expect(store.bufferedSessionCount == 0)
     }
+
+    @Test("long subagent thinking keeps only the newest bounded tail")
+    internal func subagentThinkingTailBound() throws {
+        let store = makeStore()
+        store.createTree(sessionID: "long-run", prompt: "investigate")
+        store.ingest(.subagentStart(payload: SubagentPayload(
+            goal: "inspect logs",
+            taskCount: 1,
+            taskIndex: 0,
+            subagentID: "worker-1",
+            parentID: nil,
+            depth: 0,
+            model: "test",
+            childSessionID: nil
+        )), sessionID: "long-run")
+
+        let retainedTail = String(repeating: "b", count: 12_000)
+        store.ingest(
+            .subagentThinking(text: String(repeating: "a", count: 4_001) + retainedTail, subagentID: "worker-1"),
+            sessionID: "long-run"
+        )
+        // A non-delta event flushes the coalesced thinking batch synchronously.
+        store.ingest(toolStart(1), sessionID: "long-run")
+
+        let worker = try #require(store.sessions.first?.root.children.first)
+        #expect(worker.thinkingText == retainedTail)
+    }
 }
