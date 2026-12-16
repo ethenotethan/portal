@@ -6,7 +6,10 @@ internal struct CommitmentInboxView: View {
     internal let hasThread: (String) -> Bool
     internal let onOpen: (PromptCommitment) -> Void
     @StateObject private var model = CommitmentInboxModel()
-    @State private var selected: PromptCommitment?
+    @Binding internal var detail: PromptCommitment?
+    internal var linkedThreads: (PromptCommitment) -> [PrivateChatThreads.Root] = { _ in [] }
+    internal var onOpenLinkedThread: (PrivateChatThreads.Root, PromptCommitment) -> Void = { _, _ in }
+    internal var isCurrent: () -> Bool = { true }
     @State private var loaded = false
 
     internal var body: some View {
@@ -47,8 +50,21 @@ internal struct CommitmentInboxView: View {
                 await model.refresh()
             }
         }
-        .sheet(item: $selected) { item in
-            CommitmentEditor(model: model, item: item, onOpen: { onOpen(item) }, hasThread: hasThread(item.sourceSessionID))
+        .sheet(item: $detail) { target in
+            if loaded, isCurrent(), let item = model.currentDetail(for: target) {
+                CommitmentStatusView(item: item, hasThread: hasThread(item.sourceSessionID),
+                                     linkedThreads: linkedThreads(item), readError: model.error,
+                                     onOpen: { if isCurrent() { onOpen(item) } },
+                                     onOpenLinkedThread: { root in
+                                         if isCurrent() { onOpenLinkedThread(root, item) }
+                                     })
+                    .id(item.id)
+            } else if loaded {
+                ContentUnavailableView("Commitment unavailable", systemImage: "flag.slash",
+                                       description: Text(model.error ?? "This Commitment is no longer available on this gateway."))
+            } else {
+                ProgressView("Loading Commitment…").padding(24)
+            }
         }
     }
 
@@ -104,34 +120,32 @@ internal struct CommitmentInboxView: View {
     }
 
     private func row(_ item: PromptCommitment) -> some View {
-        let thread = hasThread(item.sourceSessionID)
-        return HStack(spacing: 4) {
-            Button { onOpen(item) } label: {
-                HStack(alignment: .center, spacing: 14) {
-                    Image(systemName: icon(item.status))
-                        .font(.body.weight(.medium)).foregroundStyle(tint(item.status))
-                        .frame(width: 40, height: 40)
-                        .background(tint(item.status).opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(item.status.label.uppercased()).font(.caption2.bold()).tracking(0.8)
-                            .foregroundStyle(tint(item.status))
-                        Text(item.desiredResult).font(.headline).foregroundStyle(.primary)
+        Button { detail = item } label: {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: icon(item.status))
+                    .font(.body.weight(.medium)).foregroundStyle(tint(item.status))
+                    .frame(width: 40, height: 40)
+                    .background(tint(item.status).opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.status.label.uppercased()).font(.caption2.bold()).tracking(0.8)
+                        .foregroundStyle(tint(item.status))
+                    Text(item.desiredResult).font(.headline).foregroundStyle(.primary)
+                    if item.status != .closed && item.status != .dropped {
+                        if let blocker = item.blocker {
+                            Text(blocker).font(.caption.bold()).foregroundStyle(.secondary)
+                        }
                         Text("\(item.nextActor) · \(item.nextAction)")
                             .font(.subheadline).foregroundStyle(.secondary)
-                        Label(thread ? "Open thread" : "Open original conversation", systemImage: "bubble.left")
-                            .font(.caption).foregroundStyle(Theme.accent)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                 }
-                .padding(14)
-                .contentShape(Rectangle())
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("commitmentRow-\(item.id)")
-            Button { selected = item } label: { Image(systemName: "ellipsis").padding(10) }
-                .buttonStyle(.plain).accessibilityLabel("Edit commitment").padding(.trailing, 6)
+            .padding(14)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("commitmentRow-\(item.id)")
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 15))
         .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Theme.border, lineWidth: 1).allowsHitTesting(false) }
     }
@@ -159,83 +173,142 @@ internal struct CommitmentInboxView: View {
     }
 }
 
-private struct CommitmentEditor: View {
+private struct CommitmentStatusView: View {
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject var model: CommitmentInboxModel
-    @State var item: PromptCommitment
-    let onOpen: () -> Void
+    @State private var showDetails = false
+    let item: PromptCommitment
     let hasThread: Bool
+    let linkedThreads: [PrivateChatThreads.Root]
+    let readError: String?
+    let onOpen: () -> Void
+    let onOpenLinkedThread: (PrivateChatThreads.Root) -> Void
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Editable contract") {
-                    TextField("Desired result", text: $item.desiredResult, axis: .vertical)
-                    TextField("Done when", text: $item.completionCriteria, axis: .vertical)
-                    TextField("Next action", text: $item.nextAction, axis: .vertical)
-                    TextField("Next actor", text: $item.nextActor)
-                    TextField("Scope / permissions", text: $item.scope, axis: .vertical)
-                    TextField("Revisit rule", text: $item.revisitRule, axis: .vertical)
-                    Picker("Status", selection: $item.status) {
-                        ForEach(PromptCommitment.Status.allCases, id: \.self) { Text($0.label).tag($0) }
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        summary
+                        Button {
+                            showDetails.toggle()
+                        } label: {
+                            Label(showDetails ? "Hide details and evidence" : "Show details and evidence",
+                                  systemImage: showDetails ? "chevron.down" : "chevron.right")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("commitmentShowDetails")
+                        if showDetails { details }
                     }
-                    TextField("Completion evidence", text: $item.completionEvidence, axis: .vertical)
-                        .accessibilityIdentifier("commitmentEvidence")
-                    Text("An assistant finishing a turn never closes this commitment. Closing requires evidence.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    .padding(24)
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
-                Section("Follow up") {
-                    Toggle("Schedule a revisit", isOn: Binding(
-                        get: { item.revisitAt != nil },
-                        set: { item.revisitAt = $0 ? Date().addingTimeInterval(86400).timeIntervalSince1970 : nil }
-                    ))
-                    if item.revisitAt != nil {
-                        DatePicker("Revisit", selection: Binding(
-                            get: { Date(timeIntervalSince1970: item.revisitAt ?? Date().timeIntervalSince1970) },
-                            set: { item.revisitAt = $0.timeIntervalSince1970 }
-                        ))
-                    }
-                    Button(hasThread ? "Open thread" : "Open original conversation", systemImage: "arrow.turn.up.left") {
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    Button(hasThread ? "Open original thread" : "Open original conversation",
+                           systemImage: "bubble.left") {
                         dismiss()
                         onOpen()
                     }
+                    .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("commitmentResume")
-                    Button("Snooze one day") {
-                        item.status = .waiting
-                        item.revisitAt = Date().addingTimeInterval(86400).timeIntervalSince1970
-                        save()
-                    }
-                    Button("Drop commitment", role: .destructive) {
-                        item.status = .dropped
-                        save()
-                    }
+                    Text("Discuss changes with Hermes in the original conversation.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                if let error = model.error { Text(error).foregroundStyle(.red) }
+                .frame(maxWidth: 640, alignment: .leading)
+                .padding(16)
             }
-            .navigationTitle("Commitment contract")
+            .navigationTitle("Commitment status")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(model.busy || (item.status == .closed && !item.canClose))
-                        .accessibilityIdentifier("commitmentSave")
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("commitmentDone")
                 }
             }
         }
         #if os(macOS)
-        .frame(minWidth: 520, minHeight: 600)
+        .frame(minWidth: 540, idealWidth: 600, minHeight: 490, idealHeight: 560)
         #endif
     }
 
-    private func save() {
-        let changes: [String: AnyCodable] = [
-            "desired_result": AnyCodable(item.desiredResult), "next_action": AnyCodable(item.nextAction),
-            "next_actor": AnyCodable(item.nextActor), "scope": AnyCodable(item.scope),
-            "revisit_rule": AnyCodable(item.revisitRule), "status": AnyCodable(item.status.rawValue),
-            "completion_evidence": AnyCodable(item.completionEvidence),
-            "completion_criteria": AnyCodable(item.completionCriteria),
-            "revisit_at": item.revisitAt.map { AnyCodable($0) } ?? .null
-        ]
-        Task { if await model.update(item, changes: changes) { dismiss() } }
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(item.status.label)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+                .accessibilityIdentifier("commitmentStatus")
+            Text(item.desiredResult).font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("commitmentDesiredResult")
+            if let readError {
+                Label("Couldn't refresh. Showing the last available status.", systemImage: "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .accessibilityHint(Text(readError))
+            }
+            if item.status != .closed && item.status != .dropped {
+                field("Blocker", item.blocker, id: "commitmentBlocker")
+                field("Next action", item.nextAction, id: "commitmentNextAction")
+                field("Next actor", item.nextActor)
+            }
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            field("Completion evidence", item.completionEvidence, id: "commitmentCompletionEvidence")
+            references("Associated pull requests", item.pullRequestLinks)
+            references("Evidence links", item.evidenceLinks)
+            field("Done when", item.completionCriteria)
+            field("Scope / permissions", item.scope)
+            dateField("Scheduled revisit", item.revisitAt)
+            dateField("GitHub snapshot changed", item.githubObservedAt)
+            dateField("Last updated", item.updatedAt)
+            if !linkedThreads.isEmpty {
+                Text("Other linked threads").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(linkedThreads) { root in
+                    Button {
+                        dismiss()
+                        onOpenLinkedThread(root)
+                    } label: {
+                        Label(String(root.text.prefix(100)), systemImage: "bubble.left")
+                            .multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func field(_ title: String, _ value: String?, id: String? = nil) -> some View {
+        if let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if let id {
+                    Text(value).textSelection(.enabled).accessibilityIdentifier(id)
+                } else {
+                    Text(value).textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    private func dateField(_ title: String, _ seconds: Double?) -> some View {
+        field(title, seconds.flatMap { $0.isFinite && $0 > 0 ? Date(timeIntervalSince1970: $0).formatted() : nil })
+    }
+
+    @ViewBuilder
+    private func references(_ title: String, _ urls: [URL]) -> some View {
+        if !urls.isEmpty {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(urls, id: \.self) { url in
+                Link(destination: url) {
+                    Label((url.host() ?? "") + url.path, systemImage: "arrow.up.right")
+                        .multilineTextAlignment(.leading)
+                }
+            }
+        }
     }
 }

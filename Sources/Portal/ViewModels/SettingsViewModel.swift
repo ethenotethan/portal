@@ -269,8 +269,8 @@ internal final class SettingsViewModel: ObservableObject {
 
         // Read outcomes, not bare optionals: a refused read must never be
         // mistaken for "nothing saved", because every fallback below WRITES.
-        let urlOutcome = KeychainStore.shared.readGatewayURL()
-        let gatewaysOutcome = KeychainStore.shared.readGateways()
+        let urlOutcome = isUITest ? .missing : KeychainStore.shared.readGatewayURL()
+        let gatewaysOutcome = isUITest ? .missing : KeychainStore.shared.readGateways()
         // True when the Keychain holds harness data we could not read. While
         // this is set, init must not persist anything — see
         // `hasUnreadableStoredHarness`.
@@ -304,7 +304,7 @@ internal final class SettingsViewModel: ObservableObject {
         self.gatewayURL = resolvedGatewayURL
         self.apiKey = uiTestAPIKey
             ?? bootstrap?.apiKey
-            ?? KeychainStore.shared.loadAPIKey()
+            ?? (isUITest ? nil : KeychainStore.shared.loadAPIKey())
             ?? ""
         self.responseCompleteNotificationsEnabled = UserDefaults.standard.object(forKey: Self.responseCompleteNotificationsKey) as? Bool ?? true
         self.mlxReasoningEnabled = UserDefaults.standard.bool(forKey: Self.mlxReasoningKey)
@@ -319,7 +319,7 @@ internal final class SettingsViewModel: ObservableObject {
 
         let onboarded = UserDefaults.standard.bool(forKey: Self.onboardingCompleteKey)
             || (savedURL != nil && savedURL != Constants.defaultGatewayURL)
-        self.isConfigured = onboarded || (isUITest && !(uiTestGatewayURL?.isEmpty ?? true))
+        self.isConfigured = isUITest ? !(uiTestGatewayURL?.isEmpty ?? true) : onboarded
 
         // Load saved gateways. Migrate the existing single gateway into the
         // list on first launch so users who already configured a gateway keep
@@ -327,7 +327,7 @@ internal final class SettingsViewModel: ObservableObject {
         var loadedGateways = gatewaysOutcome.value ?? []
         let restoredActiveID = UserDefaults.standard.string(forKey: Self.activeGatewayIDKey)
             .flatMap(UUID.init(uuidString:))
-        if Self.shouldMigrateSingleGateway(
+        if !isUITest && Self.shouldMigrateSingleGateway(
             loadedIsEmpty: loadedGateways.isEmpty,
             unreadable: unreadable,
             onboarded: onboarded,
@@ -364,7 +364,9 @@ internal final class SettingsViewModel: ObservableObject {
         // Heal a divergent active entry: mirror the live URL/key back into it
         // (no-op when they already agree). Covers entries left stale by
         // crashes mid-switch or by edits that predate name/url syncing.
-        syncActiveGateway()
+        // UITest uses its explicit loopback endpoint, not a persisted gateway.
+        // The sync fallback would otherwise mint a different scoped ID on relaunch.
+        if !isUITest { syncActiveGateway() }
         // The manager decides whether to celebrate before any view is on
         // screen, so it needs the stored configuration at startup rather than
         // on the first toggle.

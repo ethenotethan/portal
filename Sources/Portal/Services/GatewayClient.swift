@@ -1199,11 +1199,12 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
             throw GatewayError.invalidResponse("missing session_id in session.create response")
         }
         // Save session key for resume on reconnect
-        let key = result["session_key"]?.stringValue
+        let key = [result["session_key"]?.stringValue, result["stored_session_id"]?.stringValue]
+            .compactMap { $0 }.first { !$0.isEmpty && $0 != sessionID }
         if let key { lastSessionKey = key }
         activeSessionID = sessionID
         refreshDebugSnapshot()
-        return (sessionID, key.flatMap { $0.isEmpty || $0 == sessionID ? nil : $0 })
+        return (sessionID, key)
     }
 
     /// Set an ephemeral system prompt on the live agent for a session.

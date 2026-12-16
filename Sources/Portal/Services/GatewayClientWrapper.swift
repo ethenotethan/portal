@@ -97,9 +97,19 @@ final class GatewayClientWrapper: ObservableObject {
     internal var connectionInstanceID: UUID { client.connectionInstanceID }
     internal var clientIdentity: ObjectIdentifier { ObjectIdentifier(client) }
 
-    internal func commitmentThreadReplies(in threads: PrivateChatThreads, connection: UUID) async throws -> [UUID: [CommitmentThreadReply]] {
+    internal func commitmentThreadSnapshot(in threads: PrivateChatThreads, connection: UUID) async throws -> CommitmentThreadSnapshot {
         guard connection == connectionInstanceID else { throw GatewayError.notConnected }
-        return try await client.commitmentThreadReplies(in: threads)
+        return try await client.commitmentThreadSnapshot(in: threads)
+    }
+
+    internal func scheduledCommitmentReviews(source: String, connection: UUID,
+                                             checkAdvertisement: Bool) async throws -> [CommitmentReviewActivity]? {
+        let active = client
+        guard isConnected, connection == connectionInstanceID else { throw GatewayError.notConnected }
+        if checkAdvertisement, try await !active.advertisesScheduledCommitmentReviews() { return nil }
+        try Task.checkCancellation()
+        guard isConnected, active === client, connection == connectionInstanceID else { throw GatewayError.notConnected }
+        return try await active.scheduledCommitmentReviews(source: source)
     }
 
     internal func homeModelOptions(for identity: ObjectIdentifier) async throws -> ModelCatalog? {

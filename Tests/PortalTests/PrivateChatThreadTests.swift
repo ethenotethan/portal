@@ -3,6 +3,98 @@ import Testing
 @testable import Portal
 
 internal struct PrivateChatThreadTests {
+    @Test internal func keywordSearchFindsRootsAndCachedRepliesInNewestThreadOrder() throws {
+        var threads = PrivateChatThreads()
+        let firstRoot = threads.addRoot("Café opening hours")
+        let secondRoot = threads.addRoot("Weekend plans")
+        let first = try #require(firstRoot)
+        let second = try #require(secondRoot)
+        _ = threads.addRoot("Nothing to match")
+        let replies = [ChatMessage(role: .assistant, content: String(repeating: "A ", count: 100) + "The café closes at six.")]
+        let results = threads.search("  CAFE\n") { root in root.id == second.id ? replies : [] }
+        #expect(results.map(\.id) == [second.id, first.id])
+        let snippet = try #require(results.first?.snippet)
+        #expect(snippet.hasPrefix("…"))
+        #expect(snippet.contains("The café closes at six."))
+        #expect(results.last?.snippet == nil)
+    }
+
+    @Test internal func keywordSearchIgnoresBlankQueriesAndNonConversationalContent() throws {
+        var threads = PrivateChatThreads()
+        let ordinaryRoot = threads.addRoot("Ordinary prompt")
+        let unsentRoot = threads.addRoot("Unsent orchard note")
+        let root = try #require(ordinaryRoot)
+        let other = try #require(unsentRoot)
+        #expect(threads.search(" \n ") { _ in
+            Issue.record("A blank query must not search replies")
+            return []
+        }.isEmpty)
+        let messages = [
+            ChatMessage(role: .user, content: root.text),
+            ChatMessage(role: .assistant, content: "Normal reply", reasoning: "orchard"),
+            ChatMessage(role: .user, content: "[ASYNC DELEGATION BATCH COMPLETE — deleg_fixture]\nA background fan-out unit you dispatched earlier found an orchard"),
+        ]
+        #expect(threads.search("orchard") { $0.id == root.id ? messages : [] }.map(\.id) == [other.id])
+        #expect(threads.search("no hit") { _ in messages }.isEmpty)
+    }
+
+    @MainActor
+    @Test internal func replySearchFindsPreviouslyOpenedThreadAfterSwitchingToAnotherRoot() async throws {
+        var threads = PrivateChatThreads()
+        let orchard = threads.addRoot("Orchard inventory")
+        let lighthouse = threads.addRoot("Lighthouse inventory")
+        let orchardID = try #require(orchard?.id)
+        let lighthouseID = try #require(lighthouse?.id)
+        let orchardKey = "orchard-\(UUID())"
+        let lighthouseKey = "lighthouse-\(UUID())"
+        threads.bindRuntime("orchard-original", to: orchardID)
+        threads.bindRuntime("lighthouse-original", to: lighthouseID)
+        threads.resolveStableID(orchardKey, forRuntime: "orchard-original")
+        threads.resolveStableID(lighthouseKey, forRuntime: "lighthouse-original")
+
+        let backend = LiveSwitchBackendSpy()
+        backend.runtimeIDBySession[orchardKey] = "orchard-current"
+        backend.runtimeIDBySession[lighthouseKey] = "lighthouse-current"
+        backend.historyBySession[lighthouseKey] = [
+            ["role": AnyCodable("user"), "text": AnyCodable("Lighthouse inventory")],
+            ["role": AnyCodable("assistant"), "text": AnyCodable("Copper lantern is ready")]
+        ]
+        let chat = ChatViewModel()
+        chat.setGatewayClient(backend)
+        func search(_ text: String) -> [PrivateChatThreads.SearchResult] {
+            threads.search(text) { root in
+                guard let key = root.sessionKey else { return [] }
+                return chat.cachedPrivateThreadMessages(for: key)
+            }
+        }
+
+        let lighthouseOpened = await chat.selectPrivateThread(key: lighthouseKey, freshRuntime: nil)
+        try #require(lighthouseOpened)
+        try #require(search("copper lantern").map(\.id) == [lighthouseID])
+        let orchardMatch = try #require(search("Orchard inventory").first?.root.sessionKey)
+        let orchardOpened = await chat.selectPrivateThread(key: orchardMatch, freshRuntime: nil)
+        try #require(orchardOpened)
+
+        let results = search("copper lantern")
+        #expect(results.map(\.id) == [lighthouseID])
+        #expect(results.first?.snippet == "Copper lantern is ready")
+        #expect(chat.currentSessionID == "orchard-current")
+        #expect(backend.resumedKeys == [lighthouseKey, orchardKey])
+    }
+
+    #if os(macOS)
+    @MainActor @Test internal func desktopComposerGrowsForWrappedAndPastedTextAndCapsItsHeight() {
+        let measure = DesktopPrivateChatComposer.editorHeight
+        let empty = measure("", 260)
+        #expect(measure("A short draft", 260) == empty)
+        #expect(measure("A short draft\n", 260) > empty)
+        let wrapped = String(repeating: "a short sentence ", count: 6)
+        #expect(measure(wrapped, 160) > measure(wrapped, 550))
+        let six = Array(repeating: "A line", count: 6).joined(separator: "\n")
+        #expect(measure(six, 260) > empty)
+        #expect(measure(six + "\n" + six, 260) == measure(six, 260))
+    }
+    #endif
     @Test @MainActor internal func privateRegistrationSendsOnlyScopedFieldsAndRequiresScopedAck() async throws {
         let installation = try #require(UUID(uuidString: "FEED0000-0000-4000-8000-000000000001"))
         let scope = notificationScope()
@@ -175,6 +267,20 @@ internal struct PrivateChatThreadTests {
          "source_session_id": "commitment-source-a"]
     }
 
+    @Test internal func modelConfirmationPrefersGatewayCopyAndFallsBackToTheModelName() {
+        let choice = PrivateChatModelChoice(id: "openrouter/deepseek/deepseek-v4-pro", provider: "fixture")
+        let custom = ModelSwitchOutcome(
+            value: "",
+            warning: "",
+            confirmRequired: true,
+            confirmMessage: "This provider has a surcharge. Continue?"
+        )
+        let missing = ModelSwitchOutcome(value: "", warning: "", confirmRequired: true, confirmMessage: "")
+
+        #expect(choice.confirmationText(custom) == "This provider has a surcharge. Continue?")
+        #expect(choice.confirmationText(missing) == "Switching to DeepSeek v4 Pro may be expensive. Continue?")
+    }
+
     @Test internal func rootsKeepTheirTimestampAndModelAcrossReloadWithoutDatingLegacyRows() throws {
         let legacy = Data(#"{"roots":[{"id":"68A45B15-960F-4CE7-AB7B-179967015BC0","text":"Legacy","replyCount":0}]}"#.utf8)
         var threads = try JSONDecoder().decode(PrivateChatThreads.self, from: legacy)
@@ -272,8 +378,12 @@ internal struct PrivateChatThreadTests {
         _ = chat.beginSwitchToSession(key: a)
         chat.receiveGatewayEventForTesting(.toolStart(payload: ToolStartPayload(toolID: "a-tool", name: "Read", context: "")), sessionID: a)
         chat.receiveGatewayEventForTesting(.toolStart(payload: ToolStartPayload(toolID: "b-tool", name: "Read", context: "")), sessionID: b)
+        chat.receiveGatewayEventForTesting(.toolStart(payload: ToolStartPayload(toolID: "unscoped", name: "Read", context: "")), sessionID: nil)
         #expect(chat.privateThreadActivity(expectedKey: a)?.live == true)
         #expect(chat.privateThreadActivity(expectedKey: a)?.tools.map(\.id) == ["a-tool"])
+        let live = try #require(chat.privateThreadActivity(expectedKey: a)?.graph.turns.last)
+        #expect(live.nodes.map(\.id) == ["a-tool"])
+        #expect(chat.privateThreadActivity(expectedKey: a)?.graph.liveTurnID == live.id)
         chat.receiveGatewayEventForTesting(.messageComplete(payload: .from(["text": AnyCodable("Second answer")])), sessionID: b)
         chat.receiveGatewayEventForTesting(.messageComplete(payload: .from(["text": AnyCodable("First answer")])), sessionID: a)
         #expect(chat.messages.map(\.content) == ["First question", "First answer"])
@@ -282,10 +392,62 @@ internal struct PrivateChatThreadTests {
         #expect(chat.privateThreadActivity(expectedKey: a)?.messages.map(\.content) == ["First question", "First answer"])
         #expect(chat.privateThreadActivity(expectedKey: a)?.messages.last?.toolCalls.map(\.id) == ["a-tool"])
         #expect(chat.privateThreadActivity(expectedKey: b) == nil)
+        let recorded = try #require(chat.privateThreadActivity(expectedKey: a)?.graph)
+        #expect(recorded.turns.map(\.id) == [live.id])
+        #expect(recorded.turns.flatMap(\.nodes).map(\.id) == ["a-tool"])
+        #expect(recorded.liveTurnID == nil)
         chat.inputText = "Go on"
         await chat.submitPrivateReply(expectedKey: a)
         #expect(backend.submittedPrompts.map(\.sessionID) == [a, b, a])
         #expect(backend.submittedPrompts.map(\.text) == ["First question", "Second question", "Go on"])
+
+        // A fresh offscreen completion can be opened before its detached disk
+        // save lands. Its in-memory transcript must still carry the timestamp.
+        _ = chat.beginSwitchToSession(key: b)
+        #expect(chat.messages.map(\.content) == ["Second question", "Second answer"])
+        #expect(chat.messages.last?.sentAt != nil)
+    }
+
+    @MainActor
+    @Test internal func lateWorkerSettlesOnOriginalTurnWhileSiblingIsSelected() async throws {
+        let backend = VoiceBackendSpy()
+        let chat = ChatViewModel()
+        chat.setGatewayClient(backend)
+        let parent = "parent-\(UUID())"
+        let sibling = "sibling-\(UUID())"
+        try await chat.submitPrivateRoot("Dispatch", runtimeID: parent, using: backend)
+        _ = chat.beginSwitchToSession(key: parent)
+        func send(_ type: String, _ fields: [String: String], session: String?) {
+            let payload = AnyCodable(any: fields)
+            chat.receiveGatewayEventForTesting(.from(type: type, payload: payload), sessionID: session)
+        }
+        let worker = ["subagent_id": "worker", "child_session_id": "durable-child"]
+        chat.receiveGatewayEventForTesting(.toolStart(payload: .init(toolID: "dispatch", name: "delegate_task", context: "")), sessionID: parent)
+        send("subagent.start", worker, session: parent)
+        let original = try #require(chat.privateThreadActivity(expectedKey: parent)?.graph.turns.last)
+        #expect(original.nodes.first { $0.agentID == "worker" }?.parentIDs == ["dispatch"])
+
+        try await chat.submitPrivateRoot("Unrelated", runtimeID: sibling, using: backend)
+        _ = chat.beginSwitchToSession(key: sibling)
+        chat.receiveGatewayEventForTesting(.messageComplete(payload: .from(["text": AnyCodable("Dispatched")])), sessionID: parent)
+        send("subagent.complete", ["subagent_id": "worker", "status": "failed"], session: sibling)
+        send("subagent.complete", ["subagent_id": "worker", "status": "failed"], session: nil)
+        send("subagent.tool", ["subagent_id": "worker", "tool_name": "read_file"], session: parent)
+        send("subagent.complete", ["subagent_id": "worker", "status": "completed"], session: parent)
+        #expect(chat.privateThreadActivity(expectedKey: sibling)?.messages.flatMap(\.attachedRuns).isEmpty == true)
+        #expect(chat.privateThreadActivity(expectedKey: sibling)?.graph.turns.isEmpty == true)
+
+        _ = chat.beginSwitchToSession(key: parent)
+        let activity = try #require(chat.privateThreadActivity(expectedKey: parent))
+        #expect(!activity.live)
+        let settled = try #require(activity.graph.turns.first { $0.id == original.id })
+        #expect(settled.toolCount == 2)
+        #expect(settled.nodes.first { $0.agentID == "worker" }?.isComplete == true)
+        #expect(settled.nodes.first { $0.ownerAgentID == "worker" }?.name == "read_file")
+        let run = try #require(activity.messages.first { $0.id == original.id }?.attachedRuns.first)
+        #expect(run.status == .completed)
+        #expect(run.childSessionID == "durable-child")
+        #expect(run.ownerSessionID == parent)
     }
 
     @MainActor
@@ -297,6 +459,7 @@ internal struct PrivateChatThreadTests {
         backend.runtimeIDBySession[key] = newRuntime
         backend.historyBySession[key] = [
             ["role": AnyCodable("user"), "text": AnyCodable("Root"), "row_id": AnyCodable(1)],
+            ["role": AnyCodable("tool"), "name": AnyCodable("read_file")],
             ["role": AnyCodable("assistant"), "text": AnyCodable("Answer"), "row_id": AnyCodable(2)],
             ["role": AnyCodable("user"), "text": AnyCodable("Follow-up"), "row_id": AnyCodable(3)],
             ["role": AnyCodable("assistant"), "text": AnyCodable("Second answer"), "row_id": AnyCodable(4)],
@@ -310,8 +473,27 @@ internal struct PrivateChatThreadTests {
         #expect(chat.currentSessionID == newRuntime)
         #expect(chat.privateThreadActivity(expectedKey: key)?.messages.contains { $0.content == "Answer" } == true)
         #expect(chat.privateThreadActivity(expectedKey: oldRuntime) == nil)
+        let activity = chat.privateThreadActivity(expectedKey: key)?.graph
+        #expect(activity?.turns.map(\.prompt) == ["Root"])
+        #expect(activity?.turns.flatMap(\.nodes).map(\.name) == ["read_file"])
+        #expect(activity?.liveTurnID == nil)
         #expect(PrivateChatThreads.replies(in: chat.messages).map(\.content) ==
                 ["Answer", "Follow-up", "Second answer", "Follow-up"])
+    }
+
+    @Test internal func remoteTurnHistoryKeepsTheOriginalDelegatedTurn() {
+        let prompt = ChatMessage(role: .user, content: "Same prompt")
+        let earlier = ChatMessage(role: .assistant, content: "Same reply")
+        var owner = ChatMessage(role: .assistant, content: "Same reply")
+        owner.attachedRuns = [AttachedRun(id: "worker", ownerSessionID: "runtime", status: .running)]
+        let streaming = ChatMessage(role: .assistant, content: "", isStreaming: true)
+        let remotePrompt = ChatMessage(role: .user, content: "Remote prompt")
+        let local = [prompt, earlier, prompt, owner, streaming]
+        let persisted = [prompt, earlier, prompt, earlier, remotePrompt]
+        let refreshed = ChatViewModel.remoteTurnHistory(gateway: persisted, local: local)
+        #expect(refreshed.map(\.id) == [prompt.id, earlier.id, prompt.id, owner.id, remotePrompt.id, streaming.id])
+        #expect(refreshed.flatMap(\.attachedRuns).map(\.id) == ["worker"])
+        #expect(ChatViewModel.remoteTurnHistory(gateway: [prompt, earlier], local: local).map(\.id) == local.map(\.id))
     }
 
     @Test internal func privateThreadHidesDelegationEnvelopesButKeepsConversation() {

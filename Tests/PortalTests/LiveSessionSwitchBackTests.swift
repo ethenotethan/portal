@@ -316,6 +316,34 @@ internal struct LiveSessionSwitchBackTests {
         #expect(!vm.isStreaming)
     }
 
+    @Test("a completion landing during resume keeps its timestamp")
+    internal func completionDuringResumeKeepsTimestamp() async {
+        let backend = LiveSwitchBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+        let sid = "resume-completion-\(UUID().uuidString)"
+        let runtime = "runtime-\(UUID().uuidString)"
+        backend.runtimeIDBySession[sid] = runtime
+        backend.historyBySession[sid] = [
+            ["role": AnyCodable("user"), "text": AnyCodable("question")],
+            ["role": AnyCodable("assistant"), "text": AnyCodable("answer")]
+        ]
+
+        _ = vm.beginSwitchToSession(key: sid)
+        vm.receiveGatewayEventForTesting(.messageStart, sessionID: runtime)
+        backend.onResume = { _ in
+            vm.receiveGatewayEventForTesting(complete("answer"), sessionID: runtime)
+        }
+
+        let generation = vm.beginSwitchToSession(key: sid)
+        let resumed = await vm.resumeSession(key: sid, generation: generation)
+
+        #expect(resumed)
+        #expect(vm.messages.last { $0.role == .assistant }?.content == "answer")
+        #expect(vm.messages.last { $0.role == .assistant }?.sentAt != nil)
+        #expect(!vm.isStreaming)
+    }
+
     /// The mirror image of `resumeMidThoughtKeepsTheLiveTurn`: the SAME state —
     /// local streaming, gateway reports no in-flight turn — but reached through
     /// the reconnect reconcile rather than a switch-back. Here the socket died,

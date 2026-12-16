@@ -38,6 +38,14 @@ internal struct ClientStateSnapshotTests {
         #expect(report.chat.streamingDisplayIDs == [first.id, second.id].sorted())
         #expect(report.chat.cachedSessions.map(\.displayID) == [first.id, second.id].sorted())
         #expect(report.chat.cachedSessions.map(\.isStreaming) == [true, true])
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(ClientStateSnapshot.self, from: report.jsonData())
+        #expect(decoded.selectedSessionID == first.id)
+        #expect(decoded.sessions.map(\.rpcID) == ["abcdef12", "short999"])
+        #expect(decoded.chat.streamingDisplayIDs == [first.id, second.id].sorted())
+        #expect(decoded.chat.cachedSessions.map(\.displayID) == [first.id, second.id].sorted())
     }
 
     @Test("exports only allowlisted state, never URL credentials, event details, titles, or messages")

@@ -126,4 +126,21 @@ private struct DelegationBatchHistoryTests {
         #expect(recs.count == 2)
         #expect(recs[0].startedAt < recs[1].startedAt)
     }
+
+    @Test("store retains only the newest 200 batches per session")
+    private func boundedPerSessionRetention() throws {
+        let store = DelegationBatchHistoryStore(testing: true)
+        let oldest = try finishedBatch(count: 2, base: 0)
+        store.record(oldest, sessionID: "s1")
+
+        for index in 1...200 {
+            store.record(try finishedBatch(count: 2, base: TimeInterval(index * 10)), sessionID: "s1")
+        }
+
+        let retained = store.records(for: "s1")
+        #expect(retained.count == 200)
+        #expect(!retained.contains { $0.id == oldest.id })
+        #expect(retained.first?.startedAt == Date(timeIntervalSince1970: 10))
+        #expect(retained.last?.startedAt == Date(timeIntervalSince1970: 2_000))
+    }
 }

@@ -140,10 +140,57 @@ internal struct HistoryToolIdentityTests {
         #expect(merged.last?.attachedRuns.isEmpty == true)
     }
 
+    @Test("Resume keeps newer in-memory completion metadata over a stale disk snapshot")
+    internal func resumeMergeKeepsLiveCompletionTimestamp() throws {
+        let completedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let gateway = ChatMessage(role: .assistant, content: "Finished", sentAt: nil)
+        let staleDisk = ChatMessage(role: .assistant, content: "Finished", sentAt: nil)
+        let liveMemory = ChatMessage(role: .assistant, content: "Finished", sentAt: completedAt)
+
+        let merged = ChatViewModel.mergeResumeHistory(
+            gateway: [gateway], disk: [staleDisk], memory: [liveMemory]
+        )
+
+        #expect(try #require(merged.first).sentAt == completedAt)
+    }
+
+    @Test("Resume replacement re-reads a completion that settled after its first snapshot")
+    internal func resumeReplacementKeepsLateCompletionTimestamp() throws {
+        let completedAt = Date(timeIntervalSince1970: 1_800_000_001)
+        let resumed = ChatMessage(role: .assistant, content: "Finished", sentAt: nil)
+        let completed = ChatMessage(role: .assistant, content: "Finished", sentAt: completedAt)
+
+        let whileStreaming = ChatViewModel.mergeSettledResumeHistory(
+            gateway: [resumed], latestMessages: [completed], latestIsSettled: false
+        )
+        #expect(try #require(whileStreaming.first).sentAt == nil)
+
+        let atReplacement = ChatViewModel.mergeSettledResumeHistory(
+            gateway: whileStreaming, latestMessages: [completed], latestIsSettled: true
+        )
+        #expect(try #require(atReplacement.first).sentAt == completedAt)
+    }
+
     @Test("Tools trailing the transcript still land on the last assistant turn")
     internal func trailingToolsAreFlushed() throws {
         let raw = [assistant("Working"), tool("Read"), tool("Grep")]
         let last = try #require(ChatViewModel.parseHistoryMessages(raw).last)
         #expect(Set(last.toolCalls.map(\.id)).count == 2)
+    }
+
+    @MainActor
+    @Test internal func toolOnlyTurnCannotBorrowAnAdjacentReply() {
+        let raw = [user("First prompt"), assistant("First answer"),
+                   user("Work without a reply"), tool("Read"), tool("Grep"),
+                   user("Third prompt"), assistant("Third answer")]
+        let gateway = ChatViewModel.parseHistoryMessages(raw)
+        let cached = [ChatMessage(role: .assistant, content: "First answer, cached in full"),
+                      ChatMessage(role: .assistant, content: "Third answer, cached in full")]
+        let merged = ChatViewModel.mergeHistory(gateway: gateway, local: cached)
+        #expect(merged.filter { $0.role == .assistant }.map(\.content) ==
+                ["First answer, cached in full", "", "Third answer, cached in full"])
+        let activity = PrivateThreadActivity(messages: merged, tools: [], streamingMessageID: nil, live: false).graph
+        #expect(activity.turns.map(\.prompt) == ["Work without a reply"])
+        #expect(activity.turns.flatMap(\.nodes).map(\.name) == ["Read", "Grep"])
     }
 }

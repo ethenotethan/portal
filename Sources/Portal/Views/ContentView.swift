@@ -42,6 +42,7 @@ internal struct ContentView: View {
     @State private var activityFirst = false
     @State private var commitmentFilter: PromptCommitment.Status?
     @State private var openedCommitment: PromptCommitment?
+    @State private var commitmentDetail: PromptCommitment?
     @State private var showGatewayDebugSheet = false
     @State private var showActivitySheet = false
     @State private var showLiveSessions = false
@@ -61,6 +62,7 @@ internal struct ContentView: View {
     @State private var showProfile = false
     @State private var showOwnProfile = false
     @State private var showHistory = false
+    @State private var showChatSearch = false
     @State private var inspectingSession = false
     @State private var homeScopeInUse: ChatHomeScope?
     @State private var homeDraft = ""
@@ -76,6 +78,7 @@ internal struct ContentView: View {
     }
     @State private var threads = PrivateChatThreads()
     @State private var reminderSnapshot: ReminderSnapshot?
+    @State private var reviewSnapshot: ReviewSnapshot?
     @State private var selectedThread: UUID?
     @State private var inspectionReturnThread: UUID?
     @State private var threadDrafts: [UUID: String] = [:]
@@ -103,7 +106,8 @@ internal struct ContentView: View {
         _cronPoller = StateObject(wrappedValue: CronPoller(graphStore: graphStore))
     }
 
-    var body: some View {
+    // Keep separate type-checking boundaries in the root modifier chain.
+    private var rootContent: some View {
         Group {
             if settings.isConfigured, forumStore.isForumOnly {
                 restrictedMemberSurface
@@ -149,7 +153,10 @@ internal struct ContentView: View {
             handleDeepLink(url)
             return .handled
         })
-        .task {
+    }
+
+    private var connectionContent: some View {
+        rootContent.task {
             if homeScopeInUse != chatHomeScope { resetChatHome() }
             // What the on-device model gets briefed on before a local discussion.
             // Wired here because this is where both view models are owned; read
@@ -172,7 +179,10 @@ internal struct ContentView: View {
         }
         .onChange(of: notificationService.privateThreadTapID) { _, _ in routePrivateThreadTap() }
         .onChange(of: privateThreadTapReady, initial: true) { _, _ in routePrivateThreadTap() }
-        .onChange(of: chatHomeScope) { _, _ in routePrivateThreadTap() }
+        .onChange(of: chatHomeScope) { _, _ in
+            commitmentDetail = nil
+            routePrivateThreadTap()
+        }
         .onChange(of: gatewayClientWrapper.isConnected) { _, connected in
             if connected {
                 Task { await sessionList.refreshSessions() }
@@ -206,7 +216,10 @@ internal struct ContentView: View {
                 }
             }
         }
-        .onChange(of: settings.activeGatewayID) { oldID, newID in
+    }
+
+    var body: some View {
+        connectionContent.onChange(of: settings.activeGatewayID) { oldID, newID in
             // User switched gateways: tear down all in-memory state tied to the
             // previous gateway, reconnect the shared client to the new one, and
             // repopulate. Guard against the initial nil→value resolution at
@@ -376,6 +389,7 @@ internal struct ContentView: View {
             persistThreads()
         }
         .sheet(isPresented: $showHistory) { historySheet }
+        .sheet(isPresented: $showChatSearch) { chatSearchSheet }
         .sheet(isPresented: $showProfile) { profileSheet }
         .sheet(isPresented: $showOwnProfile) { PortalOwnChatProfile() }
         .alert("Change model for new thread?", isPresented: Binding(
@@ -437,7 +451,7 @@ internal struct ContentView: View {
     }
 
     private var homeHeader: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: homeHeaderSpacing) {
             Button {
                 showProfile = true
             } label: {
@@ -445,7 +459,7 @@ internal struct ContentView: View {
                     displayPersona.bubbleAvatar(size: 30)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(displayPersona.name).font(.headline).lineLimit(1)
-                        Text(inspectingSession ? "Session" : "Private chat")
+                        Text(inspectingSession ? "Session" : "Chat")
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
@@ -459,6 +473,11 @@ internal struct ContentView: View {
                     .labelStyle(.iconOnly)
                     .help("Back to Chat")
                     .accessibilityIdentifier("portalReturnToChat")
+            } else if homeScopeInUse == chatHomeScope {
+                Button("Search Chat", systemImage: "magnifyingglass") { showChatSearch = true }
+                    .labelStyle(.iconOnly)
+                    .help("Search Chat")
+                    .accessibilityIdentifier("portalChatSearchButton")
             }
             Button("History", systemImage: "clock.arrow.circlepath") { showHistory = true }
                 .accessibilityIdentifier("portalHistoryButton")
@@ -466,6 +485,7 @@ internal struct ContentView: View {
                 .keyboardShortcut("l", modifiers: .command)
                 #endif
             Button("Autopilot", systemImage: "flag.checkered") {
+                commitmentDetail = nil
                 commitmentFilter = nil
                 activityFirst = false
                 showActivitySheet = true
@@ -481,9 +501,26 @@ internal struct ContentView: View {
         #if os(iOS)
         .labelStyle(.iconOnly)
         #endif
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, homeHeaderTrailingPadding)
         .frame(minHeight: 52)
         .background(Theme.background)
+    }
+
+    private var homeHeaderTrailingPadding: CGFloat {
+        #if os(iOS)
+        40
+        #else
+        14
+        #endif
+    }
+
+    private var homeHeaderSpacing: CGFloat {
+        #if os(iOS)
+        6
+        #else
+        10
+        #endif
     }
 
     private var profileSheet: some View {
@@ -496,6 +533,21 @@ internal struct ContentView: View {
         #if os(iOS)
         .presentationDetents([.medium, .large])
         #endif
+    }
+
+    @ViewBuilder private var chatSearchSheet: some View {
+        let scope = chatHomeScope
+        if homeScopeInUse == scope, !inspectingSession {
+            PrivateChatSearchView(threads: threads, cachedMessages: { root in
+                guard scope == chatHomeScope, scope == homeScopeInUse, let key = root.sessionKey else { return [] }
+                return chatViewModel.cachedPrivateThreadMessages(for: key)
+            }, open: { id in
+                showChatSearch = false
+                guard scope == chatHomeScope, scope == homeScopeInUse, !inspectingSession else { return }
+                if selectedThread != id { openPrivateThread(id) }
+            }, close: { showChatSearch = false })
+            .id(scope.threadStorageKey)
+        }
     }
 
     private var historySheet: some View {
@@ -574,6 +626,7 @@ internal struct ContentView: View {
     /// covering B. Every open path routes through here first to keep exactly
     /// one surface active — mutual exclusion the boolean model doesn't give us.
     private func closeAllOverlays() {
+        commitmentDetail = nil
         showCronDashboard = false
         showLiveSessions = false
         showActivitySheet = false
@@ -585,6 +638,7 @@ internal struct ContentView: View {
         showLearning = false
         showSettingsOverlay = false
         showHistory = false
+        showChatSearch = false
         showProfile = false
     }
 
@@ -670,7 +724,10 @@ internal struct ContentView: View {
             Divider()
             Button("Connection Debug", systemImage: "wave.3.right.circle") { showGatewayDebugSheet = true }
         } label: {
-            Label("More", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+            Label("More", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .accessibilityIdentifier("portalMoreButton")
     }
@@ -713,9 +770,7 @@ internal struct ContentView: View {
                     if activityFirst {
                         ActivityInboxView(viewModel: activityInbox, onOpenSession: openDurableSession)
                     } else {
-                        CommitmentInboxView(gateway: gatewayClientWrapper.client, filter: $commitmentFilter,
-                                            hasThread: { threads.rootID(forCommitmentSource: $0) != nil },
-                                            onOpen: openCommitment)
+                        commitmentInbox
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -960,6 +1015,7 @@ internal struct ContentView: View {
         homeScopeInUse = chatHomeScope
         threads = threadStore.load(for: chatHomeScope)
         reminderSnapshot = nil
+        reviewSnapshot = nil
         inspectionReturnThread = nil
         homeDraft = ""
         homeModel = nil
@@ -998,6 +1054,9 @@ internal struct ContentView: View {
                 .task(id: reminderRequest) { [request = reminderRequest] in
                     await refreshThreadReminders(for: request)
                 }
+                .task(id: reviewRequest) { [request = reviewRequest] in
+                    await refreshScheduledReviews(for: request)
+                }
         } else {
             Color.clear
         }
@@ -1005,6 +1064,14 @@ internal struct ContentView: View {
 
     @ViewBuilder
     private var privateChatSurface: some View {
+        #if os(macOS)
+        let root = threads.roots.first(where: { $0.id == selectedThread })
+        DesktopPrivateChatSplit(hasThread: root != nil) {
+            privateChatHome
+        } thread: { toggle, expanded in
+            if let root { privateThread(root, toggleExpansion: toggle, expanded: expanded) }
+        }
+        #else
         if let selectedThread, let root = threads.roots.first(where: { $0.id == selectedThread }) {
             if horizontalSizeClass == .compact {
                 privateThread(root)
@@ -1018,22 +1085,31 @@ internal struct ContentView: View {
         } else {
             privateChatHome
         }
+        #endif
     }
 
     private struct ReminderScope: Equatable {
         let gateway: ChatHomeScope
         let connection: UUID
         let sources: [UUID: String]
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.gateway == rhs.gateway && lhs.connection == rhs.connection && lhs.sources == rhs.sources
+        }
     }
 
     private struct ReminderRequest: Equatable {
         let scope: ReminderScope
         let selectedThread: UUID?
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.scope == rhs.scope && lhs.selectedThread == rhs.selectedThread
+        }
     }
 
     private struct ReminderSnapshot {
         let scope: ReminderScope
-        let rows: [UUID: [CommitmentThreadReply]]
+        let ledger: CommitmentThreadSnapshot
     }
 
     private var reminderScope: ReminderScope? {
@@ -1050,9 +1126,9 @@ internal struct ContentView: View {
         return ReminderRequest(scope: scope, selectedThread: selectedThread)
     }
 
-    private var visibleReminders: [UUID: [CommitmentThreadReply]] {
-        guard let snapshot = reminderSnapshot, snapshot.scope == reminderScope else { return [:] }
-        return snapshot.rows
+    private var visibleCommitments: CommitmentThreadSnapshot {
+        guard let snapshot = reminderSnapshot, snapshot.scope == reminderScope else { return .init() }
+        return snapshot.ledger
     }
 
     private func refreshThreadReminders(for request: ReminderRequest?) async {
@@ -1060,9 +1136,9 @@ internal struct ContentView: View {
         let index = threads
         while !Task.isCancelled, request == reminderRequest {
             do {
-                let rows = try await gatewayClientWrapper.commitmentThreadReplies(in: index, connection: request.scope.connection)
+                let ledger = try await gatewayClientWrapper.commitmentThreadSnapshot(in: index, connection: request.scope.connection)
                 guard !Task.isCancelled, request == reminderRequest else { return }
-                reminderSnapshot = ReminderSnapshot(scope: request.scope, rows: rows)
+                reminderSnapshot = ReminderSnapshot(scope: request.scope, ledger: ledger)
             } catch {
                 // Keep the last snapshot during transient failures; never log ledger contents.
                 guard !Task.isCancelled, request == reminderRequest else { return }
@@ -1073,25 +1149,73 @@ internal struct ContentView: View {
         }
     }
 
+    private struct ReviewRequest: Equatable {
+        let gateway: ChatHomeScope
+        let connection: UUID
+        let selection: UUID
+        let root: UUID
+        let source: String
+    }
+
+    private struct ReviewSnapshot {
+        let request: ReviewRequest
+        let rows: [CommitmentReviewActivity]
+    }
+
+    private var reviewRequest: ReviewRequest? {
+        guard scenePhase == .active, !inspectingSession, threadReady,
+              homeScopeInUse == chatHomeScope, gatewayClientWrapper.isConnected(to: settings),
+              let root = selectedThread, let source = threads.roots.first(where: { $0.id == root })?.stableID,
+              threads.rootID(forCommitmentSource: source) == root else { return nil }
+        return ReviewRequest(gateway: chatHomeScope, connection: gatewayClientWrapper.connectionInstanceID,
+                             selection: threadRequest, root: root, source: source)
+    }
+
+    private func refreshScheduledReviews(for request: ReviewRequest?) async {
+        guard let request, request == reviewRequest else { return }
+        var checkAdvertisement = true
+        while !Task.isCancelled, request == reviewRequest {
+            do {
+                let rows = try await gatewayClientWrapper.scheduledCommitmentReviews(
+                    source: request.source, connection: request.connection, checkAdvertisement: checkAdvertisement
+                )
+                guard !Task.isCancelled, request == reviewRequest else { return }
+                reviewSnapshot = rows.map { ReviewSnapshot(request: request, rows: $0) }
+                guard rows != nil else { return }  // Not advertised on this connection.
+                checkAdvertisement = false
+            } catch {
+                guard !Task.isCancelled, request == reviewRequest else { return }
+                reviewSnapshot = nil
+                checkAdvertisement = true
+            }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        }
+    }
+
+    private func visibleScheduledReviews(for root: UUID) -> [CommitmentReviewActivity] {
+        guard let snapshot = reviewSnapshot, snapshot.request.root == root,
+              snapshot.request == reviewRequest else { return [] }
+        return snapshot.rows
+    }
+
     private var privateChatHome: some View {
-        let scope = chatHomeScope
-        let client = gatewayClientWrapper.clientIdentity
-        let connected = gatewayClientWrapper.isConnected
+        let request = HomeCatalogRequest(scope: chatHomeScope, client: gatewayClientWrapper.clientIdentity,
+                                         connected: gatewayClientWrapper.isConnected)
         return PrivateChatView(persona: displayPersona, roots: threads.roots, selected: selectedThread,
-                               reminderCounts: visibleReminders.mapValues { $0.filter(\.isReminder).count },
+                               reminderCounts: visibleCommitments.replies.mapValues { $0.filter(\.isReminder).count },
                                open: openPrivateThread, send: sendPrivateRoot, ownProfile: { showOwnProfile = true },
                                status: privateRootStatus, catalog: homeModelCatalog, model: $homeModel, draft: $homeDraft)
-            .task(id: HomeCatalogRequest(scope: scope, client: client, connected: connected)) {
-                guard connected else { return }
+            .task(id: request) {
+                guard request.connected else { return }
                 let catalog: ModelCatalog?
                 do {
-                    catalog = try await gatewayClientWrapper.homeModelOptions(for: client)
+                    catalog = try await gatewayClientWrapper.homeModelOptions(for: request.client)
                 } catch {
                     log.debug("Private chat model catalog unavailable")
                     catalog = nil
                 }
-                guard !Task.isCancelled, scope == chatHomeScope, scope == homeScopeInUse,
-                      client == gatewayClientWrapper.clientIdentity else { return }
+                guard !Task.isCancelled, request.scope == chatHomeScope, request.scope == homeScopeInUse,
+                      request.client == gatewayClientWrapper.clientIdentity else { return }
                 homeModelCatalog = catalog
             }
     }
@@ -1109,18 +1233,24 @@ internal struct ContentView: View {
                            failed: threadErrors[root.id] != nil || chatViewModel.privateThreadFailures.contains(key))
     }
 
-    private func privateThread(_ root: PrivateChatThreads.Root) -> some View {
+    private func privateThread(_ root: PrivateChatThreads.Root, toggleExpansion: (() -> Void)? = nil,
+                               expanded: Bool = false) -> some View {
         let scope = chatHomeScope
-        let commitment = openedCommitment.flatMap { $0.sourceSessionID == root.stableID ? $0 : nil }
+        let ledger = visibleCommitments
+        let linked = ledger.commitments[root.id, default: []]
+        let focused = openedCommitment.flatMap { item in linked.first { $0.id == item.id } }
         return PrivateChatThreadView(
             root: root, persona: displayPersona, ready: threadReady, connected: gatewayClientWrapper.isConnected,
             waiting: pendingRoots.contains(root.id) || threadLoading,
             error: threadErrors[root.id] ?? (threadReady && chatViewModel.error != nil ? "This thread encountered an error." : nil),
             busyReplyNotice: busyReplyNotices[root.id], sendingBusyReply: busyReplyRequests[root.id] != nil,
-            commitment: commitment,
-            followControl: commitment.flatMap { followControl(for: $0, root: root) },
-            commitmentUpdates: visibleReminders[root.id, default: []],
+            commitments: linked, focusedCommitment: focused,
+            followControl: focused.flatMap { followControl(for: $0, root: root) },
+            commitmentUpdates: ledger.replies[root.id, default: []],
+            scheduledReviews: visibleScheduledReviews(for: root.id),
+            openCommitment: { item in openLinkedCommitment(item, root: root.id, scope: scope) },
             draft: Binding(get: { threadDrafts[root.id, default: ""] }, set: { threadDrafts[root.id] = $0 }),
+            toggleExpansion: toggleExpansion, expanded: expanded,
             close: closePrivateThread, profile: { showProfile = true }, ownProfile: { showOwnProfile = true },
             retry: {
                 if root.sessionKey == nil { startPrivateRoot(root) } else { openPrivateThread(root.id) }
@@ -1512,6 +1642,45 @@ internal struct ContentView: View {
         openedCommitment = item
     }
 
+    private var commitmentInbox: some View {
+        let scope = chatHomeScope
+        let client = gatewayClientWrapper.client
+        let connection = client.connectionInstanceID
+        let isCurrent = {
+            scope == chatHomeScope && scope == homeScopeInUse && gatewayClientWrapper.isConnected(to: settings)
+                && gatewayClientWrapper.client === client && client.connectionInstanceID == connection
+        }
+        return CommitmentInboxView(
+            gateway: client, filter: $commitmentFilter, hasThread: { threads.rootID(forCommitmentSource: $0) != nil },
+            onOpen: openCommitment, detail: $commitmentDetail,
+            linkedThreads: { item in linkedCommitmentThreads(item) },
+            onOpenLinkedThread: { root, item in
+                guard linkedCommitmentThreads(item).contains(where: { $0.id == root.id }) else { return }
+                revealPrivateThread(root.id)
+            }, isCurrent: isCurrent
+        )
+        .id(connection)
+    }
+
+    private func linkedCommitmentThreads(_ item: PromptCommitment) -> [PrivateChatThreads.Root] {
+        let sources = Set(item.sourceSessionIDs ?? []).subtracting([item.sourceSessionID])
+        return threads.roots.filter { root in
+            guard let source = root.stableID, sources.contains(source) else { return false }
+            return threads.rootID(forCommitmentSource: source) == root.id
+        }
+    }
+
+    private func openLinkedCommitment(_ item: PromptCommitment, root: UUID, scope: ChatHomeScope) {
+        guard scope == chatHomeScope, selectedThread == root,
+              visibleCommitments.commitments[root]?.contains(where: { $0.id == item.id && $0.sourceSessionID == item.sourceSessionID }) == true else { return }
+        openSurface {
+            commitmentFilter = nil
+            commitmentDetail = item
+            activityFirst = false
+            showActivitySheet = true
+        }
+    }
+
     private var privateThreadTapReady: Bool {
         scenePhase == .active && settings.isConfigured && !forumStore.isForumOnly && !isCreatingSession
             && homeScopeInUse == chatHomeScope && gatewayClientWrapper.isConnected(to: settings)
@@ -1611,8 +1780,8 @@ internal struct ContentView: View {
                     .environmentObject(gatewayClientWrapper)
                     .environmentObject(capabilitiesStore)
             } else {
-                ContentUnavailableView("Private chat unavailable", systemImage: "lock",
-                    description: Text("This account does not have access to private chat."))
+                ContentUnavailableView("Chat unavailable", systemImage: "lock",
+                    description: Text("This account does not have access to Chat."))
             }
         }
         .background(Theme.background)
