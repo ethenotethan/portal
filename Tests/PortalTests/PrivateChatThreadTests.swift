@@ -496,6 +496,23 @@ internal struct PrivateChatThreadTests {
         #expect(ChatViewModel.remoteTurnHistory(gateway: [prompt, earlier], local: local).map(\.id) == local.map(\.id))
     }
 
+    @Test internal func remoteTurnHistoryStillAdoptsQueuedPromptAfterTurnSettles() {
+        let root = ChatMessage(role: .user, content: "Plan a weekend trip")
+        let first = ChatMessage(role: .assistant, content: "The trip is car-free.")
+        let queued = ChatMessage(role: .user, content: "Make a packing list next")
+        let second = ChatMessage(role: .assistant, content: "Packing list ready.")
+        let local = [root, first, second]
+        let gateway = [root, first, queued, second]
+
+        let refreshed = ChatViewModel.remoteTurnHistory(
+            gateway: gateway,
+            local: local,
+            turnIsStillStreaming: false
+        )
+
+        #expect(refreshed.map(\.content) == gateway.map(\.content))
+    }
+
     @Test internal func privateThreadHidesDelegationEnvelopesButKeepsConversation() {
         let messages = [
             ChatMessage(role: .user, content: "Draft the notes"),
