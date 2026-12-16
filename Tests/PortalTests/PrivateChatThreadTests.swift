@@ -358,6 +358,13 @@ internal struct PrivateChatThreadTests {
         #expect(threads.rootID(forCommitmentSource: "durable-b") == second.id)
         #expect(threads.rootID(forCommitmentSource: "live-b") == nil)
         #expect(threads.rootID(forCommitmentSource: "Same question") == nil)
+        #expect(threads.rootID(forCommitmentSource: "") == nil)
+
+        let addedDuplicate = threads.addRoot("Duplicate durable identity")
+        let duplicateRoot = try #require(addedDuplicate)
+        threads.bindRuntime("live-c", to: duplicateRoot.id)
+        threads.resolveStableID("durable-b", forRuntime: "live-c")
+        #expect(threads.rootID(forCommitmentSource: "durable-b") == nil)
     }
 
     @MainActor
