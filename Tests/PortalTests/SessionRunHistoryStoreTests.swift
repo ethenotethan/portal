@@ -66,4 +66,30 @@ internal struct SessionRunHistoryStoreTests {
         #expect(secondSessionRun.endedAt != nil)
         #expect(secondSessionRun.totalTokens == 42)
     }
+
+    @Test("run completion selects the newest running event within its session")
+    @MainActor
+    internal func runEndSelectsNewestMatchingRun() throws {
+        let targetSessionID = "newest-target-\(UUID().uuidString)"
+        let otherSessionID = "newest-other-\(UUID().uuidString)"
+        let store = SessionRunHistoryStore.shared
+        store.recordRunStart(sessionID: targetSessionID)
+        let olderTargetID = try #require(store.events(for: targetSessionID).first?.id)
+        store.recordRunStart(sessionID: otherSessionID)
+        store.recordRunStart(sessionID: targetSessionID)
+        let newerTargetID = try #require(
+            store.events(for: targetSessionID).first { $0.id != olderTargetID }?.id
+        )
+
+        store.recordRunEnd(sessionID: targetSessionID, totalTokens: 42, status: .failed)
+
+        let targetRuns = store.events(for: targetSessionID)
+        let olderTarget = try #require(targetRuns.first { $0.id == olderTargetID })
+        let newerTarget = try #require(targetRuns.first { $0.id == newerTargetID })
+        let other = try #require(store.events(for: otherSessionID).first)
+        #expect(olderTarget.status == .running)
+        #expect(other.status == .running)
+        #expect(newerTarget.status == .failed)
+        #expect(newerTarget.totalTokens == 42)
+    }
 }
