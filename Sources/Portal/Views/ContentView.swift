@@ -89,7 +89,9 @@ internal struct ContentView: View {
     @State private var threadReady = false
     @State private var threadLoading = false
     @State private var threadRequest = UUID()
+    #if !os(macOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     private let threadStore = PrivateChatThreadStore()
     @State private var isCreatingSession = false
     @State private var sessionCreationError: String?

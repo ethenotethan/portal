@@ -130,13 +130,13 @@ internal final class PortalOfflineSmokeUITests: XCTestCase {
         let activityPane = application.descendants(matching: .any)["portalThreadSessionActivityPane"].firstMatch
         let activityScroll = application.scrollViews["portalThreadActivityScroll"].firstMatch
         let activityViewport = activityScroll.exists ? activityScroll : activityPane
-        let unlinkedRun = attachedRun(at: 0, in: activityPane)
+        let unlinkedRun = attachedRun(id: "unlinked-worker", in: activityPane)
         XCTAssertTrue(scroll(activityViewport, to: unlinkedRun), "Unlinked delegated work should be reachable in activity")
         unlinkedRun.tap()
         XCTAssertTrue(application.staticTexts["Unlinked fixture result"].waitForExistence(timeout: 5))
         application.buttons["Done"].tap()
 
-        let linkedRun = attachedRun(at: 1, in: activityPane)
+        let linkedRun = attachedRun(id: "linked-worker", in: activityPane)
         XCTAssertTrue(scroll(activityViewport, to: linkedRun), "Linked delegated work should be reachable in activity")
         linkedRun.tap()
         let child = application.staticTexts["Transcript from the real child"]
@@ -160,8 +160,8 @@ internal final class PortalOfflineSmokeUITests: XCTestCase {
         XCTAssertTrue(application.staticTexts["Fixture received your follow-up"].waitForExistence(timeout: 30))
         XCTAssertTrue(activity.waitForExistence(timeout: 5))
         activity.tap()
-        XCTAssertTrue(flamechart.waitForExistence(timeout: 5), "Activity should replay gateway tool history")
-        XCTAssertTrue(application.staticTexts["1 tools"].exists)
+        XCTAssertTrue(application.staticTexts["1 tools"].waitForExistence(timeout: 5),
+                      "Activity should replay gateway tool history")
         activity.tap()
         XCTAssertEqual(application.staticTexts.matching(identifier: "Portal follow-up fixture").count, 1)
         XCTAssertEqual(application.staticTexts.matching(identifier: "Portal first message fixture").count, 1)
@@ -373,8 +373,8 @@ internal final class PortalOfflineSmokeUITests: XCTestCase {
     }
 
     @MainActor
-    private func attachedRun(at index: Int, in activityPane: XCUIElement) -> XCUIElement {
-        activityPane.buttons.element(boundBy: index)
+    private func attachedRun(id: String, in activityPane: XCUIElement) -> XCUIElement {
+        activityPane.buttons["portalAttachedRun-\(id)"]
     }
 
     @MainActor

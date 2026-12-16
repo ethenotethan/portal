@@ -21,6 +21,27 @@ internal struct ChatHomeTests {
         #expect(reopened.sessionID(for: edited) == nil)
     }
 
+    @Test("private threads stay scoped to both gateway identity and address")
+    internal func privateThreadsDoNotBleedAcrossBackends() throws {
+        let suite = "ChatHomeTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gatewayID = UUID()
+        let scope = ChatHomeScope(gatewayID: gatewayID, address: "https://shared.example")
+        let otherGateway = ChatHomeScope(gatewayID: UUID(), address: scope.address)
+        let editedAddress = ChatHomeScope(gatewayID: gatewayID, address: "https://edited.example")
+        let store = PrivateChatThreadStore(defaults: defaults)
+        var threads = PrivateChatThreads()
+        let root = threads.addRoot("Gateway-specific thread")
+        _ = try #require(root)
+
+        store.save(threads, for: scope)
+
+        #expect(store.load(for: scope).roots.count == 1)
+        #expect(store.load(for: otherGateway).roots.isEmpty)
+        #expect(store.load(for: editedAddress).roots.isEmpty)
+    }
+
     @Test internal func homeCandidateIgnoresNewerExternalArchivedAndUnresolvedSessions() {
         let home = Session(id: "home", source: "tui", messageCount: 2,
                            lastActive: Date(timeIntervalSince1970: 1), gatewayID: "home-runtime")

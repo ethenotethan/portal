@@ -2123,8 +2123,11 @@ client.eventStream
             // and writing it to `messages` would replace the visible transcript
             // with another session's.
             guard generation == sessionSwitchGeneration, sessionID == sid else { return }
-            guard isStreaming else { return }
-            self.messages = Self.remoteTurnHistory(gateway: parsed, local: messages)
+            self.messages = Self.remoteTurnHistory(
+                gateway: parsed,
+                local: messages,
+                turnIsStillStreaming: isStreaming
+            )
             snapshotCurrentSessionState()
         } catch {
             // Non-critical — the stream still renders, only the remote user
@@ -2151,6 +2154,19 @@ client.eventStream
             return local
         }
         return Array(prefix) + Array(gateway.dropFirst(boundary + 1)) + streaming
+    }
+
+    /// A remote-start history request can finish after the turn's terminal
+    /// event. Once settled there is no streaming shell to preserve, but the
+    /// gateway history is still authoritative for the remote user's prompt.
+    nonisolated internal static func remoteTurnHistory(
+        gateway: [ChatMessage],
+        local: [ChatMessage],
+        turnIsStillStreaming: Bool
+    ) -> [ChatMessage] {
+        turnIsStillStreaming
+            ? remoteTurnHistory(gateway: gateway, local: local)
+            : mergeHistory(gateway: gateway, local: local)
     }
 
     /// Parse gateway history messages into ChatMessage array.
