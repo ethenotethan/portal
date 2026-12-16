@@ -41,4 +41,29 @@ internal struct SessionRunHistoryStoreTests {
         #expect(afterDuplicate.costUSD == 0.01)
         #expect(afterDuplicate.status == .completed)
     }
+
+    @Test("run completion remains isolated to its session")
+    @MainActor
+    internal func runEndIsSessionScoped() throws {
+        let firstSessionID = "isolation-first-\(UUID().uuidString)"
+        let secondSessionID = "isolation-second-\(UUID().uuidString)"
+        let store = SessionRunHistoryStore.shared
+        store.recordRunStart(sessionID: firstSessionID)
+        store.recordRunStart(sessionID: secondSessionID)
+
+        store.recordRunEnd(
+            sessionID: secondSessionID,
+            totalTokens: 42,
+            status: .completed
+        )
+
+        let firstSessionRun = try #require(store.events(for: firstSessionID).first)
+        let secondSessionRun = try #require(store.events(for: secondSessionID).first)
+        #expect(firstSessionRun.status == .running)
+        #expect(firstSessionRun.endedAt == nil)
+        #expect(firstSessionRun.totalTokens == nil)
+        #expect(secondSessionRun.status == .completed)
+        #expect(secondSessionRun.endedAt != nil)
+        #expect(secondSessionRun.totalTokens == 42)
+    }
 }
