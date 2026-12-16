@@ -164,6 +164,10 @@ final class ChatViewModel: ObservableObject {
       you can safely re-send a board from your own notes; chart/stats/graph/timeline replace wholesale,
       so emit the complete block. Example: a ```map block with "id": "bkk-apartments" updated as the
       user evaluates listings. Blueprints use the same replace-whole-document behavior as charts and timelines.
+      After any successful artifact create or update, end the final reply with exactly one direct markdown link
+      shaped `[Open <artifact title>](hermesnative://artifact/<percent-encoded artifact id>)`. Use the exact id returned
+      by the successful artifact write, percent-encoded as one URL path component. Do not build the destination from
+      the title, and do not emit the link when the write failed or did not return an artifact id.
       Artifacts may also declare per-entry USER ACTIONS — controls the user taps to
       triage entries, writing back into the artifact where you'll see them on your next read:
       "actions": [{"field": "status", "type": "choice", "options": ["going", "not going"]},

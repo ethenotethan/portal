@@ -36,6 +36,7 @@ internal struct InAppLinkRoutingTests {
     internal func allAppRoutesIntercepted() {
         #expect(isRoutedInProcess("hermesnative://new-session"))
         #expect(isRoutedInProcess("hermesnative://activity"))
+        #expect(isRoutedInProcess("hermesnative://artifact/bkk-life"))
     }
 
     @Test("external URLs defer to the system, never intercepted")
