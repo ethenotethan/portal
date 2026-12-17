@@ -79,7 +79,7 @@ internal struct WikiEventFeedList: View {
     }
 
     internal var body: some View {
-        LazyVStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             if events.isEmpty {
                 Text("No events in this window.")
                     .font(.caption)
