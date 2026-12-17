@@ -25,4 +25,27 @@ internal struct PromptCommitmentTests {
             "https://example.com/project/pull/93", "https://example.com/project/pull/97"
         ])
     }
+
+    @Test("Thread reply identity distinguishes reminders from progress")
+    internal func threadReplyIdentity() {
+        let reminder = CommitmentThreadReply(
+            id: .reminder(commitmentID: "o1", due: 120),
+            createdAt: 100,
+            text: "Due soon"
+        )
+        let progress = CommitmentThreadReply(
+            id: .progress(commitmentID: "o1", updateID: "update-7"),
+            createdAt: 110,
+            text: "Still working"
+        )
+
+        #expect(reminder.id.commitmentID == "o1")
+        #expect(reminder.id.due == 120)
+        #expect(reminder.id.updateID == nil)
+        #expect(reminder.isReminder)
+        #expect(progress.id.commitmentID == "o1")
+        #expect(progress.id.due == nil)
+        #expect(progress.id.updateID == "update-7")
+        #expect(!progress.isReminder)
+    }
 }
