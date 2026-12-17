@@ -74,6 +74,19 @@ internal struct DashboardLayoutTests {
         #expect(layout.panels.map(\.id) == [a.id, b.id])  // order intact
     }
 
+    @Test("missing panels and degenerate bounds leave the layout unchanged")
+    internal func invalidMutationInputsAreNoOps() {
+        let panel = DashboardPanel(
+            kind: .flamechart,
+            frame: CGRect(x: 5, y: 6, width: 300, height: 200)
+        )
+        var layout = DashboardLayout(panels: [panel])
+
+        layout.setFrame(CGRect(x: 50, y: 60, width: 30, height: 20), for: UUID())
+        #expect(layout.panels == [panel])
+        #expect(layout.clamped(to: .zero) == layout)
+    }
+
     @Test("kind removal and collapse mutation affect only matching panels")
     internal func kindRemovalAndCollapseMutation() {
         let files = DashboardPanel(kind: .files, frame: .zero)
