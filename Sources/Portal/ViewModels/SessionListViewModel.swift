@@ -352,6 +352,7 @@ final class SessionListViewModel: ObservableObject {
         sessions = []
         activeSessionID = nil
         isLoading = false
+        isSuppressingSelectionHandler = false
         localRunStates.removeAll()
         refreshGeneration += 1
         isRefreshInFlight = false

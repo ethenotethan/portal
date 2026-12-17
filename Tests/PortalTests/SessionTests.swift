@@ -625,6 +625,7 @@ internal struct SessionListViewModelTests {
         vm.sessions = [session]
         vm.activeSessionID = session.id
         vm.isLoading = true
+        vm.isSuppressingSelectionHandler = true
         vm.setRunState(.streaming, for: "runtime")
 
         vm.resetForGatewaySwitch()
@@ -632,6 +633,7 @@ internal struct SessionListViewModelTests {
         #expect(vm.sessions.isEmpty)
         #expect(vm.activeSessionID == nil)
         #expect(vm.isLoading == false)
+        #expect(vm.isSuppressingSelectionHandler == false)
         #expect(vm.runState(for: "stable") == nil)
         #expect(vm.runState(for: "runtime") == nil)
     }
