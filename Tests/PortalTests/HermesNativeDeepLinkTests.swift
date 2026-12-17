@@ -114,6 +114,14 @@ internal struct HermesNativeDeepLinkTests {
         #expect(!raw.contains("#"))
     }
 
+    @Test("An artifact id containing a slash stays one encoded component")
+    internal func buildEscapesArtifactIDSlash() {
+        let built = PortalDeepLink.artifact("first/second").url
+
+        #expect(built?.absoluteString == "hermesnative://artifact/first%2Fsecond")
+        #expect(artifactID(built.flatMap(PortalDeepLink.init(url:))) == "first/second")
+    }
+
     // MARK: - Round trip
 
     @Test("Build then parse recovers the original route")
