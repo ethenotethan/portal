@@ -19,10 +19,12 @@ internal struct GitHubReleaseEmbedTests {
                 == "/repos/ggml-org/llama.cpp/releases/tags/b10213")
     }
 
-    @Test("Non-release and non-GitHub URLs yield no API path")
+    @Test("Non-release and malformed release URLs yield no API path")
     internal func apiPathGuards() {
         #expect(GitHubContentService.apiPath(for: "https://github.com/o/r") == nil)
         #expect(GitHubContentService.apiPath(for: "https://github.com/o/r/pull/1") == nil)
+        #expect(GitHubContentService.apiPath(for: "https://github.com/o/r/releases/draft") == nil)
+        #expect(GitHubContentService.apiPath(for: "https://github.com/o/r/releases/tag") == nil)
         #expect(GitHubContentService.apiPath(for: "https://gitlab.com/o/r/releases") == nil)
         #expect(GitHubContentService.apiPath(for: "not a url") == nil)
     }
@@ -55,5 +57,6 @@ internal struct GitHubReleaseEmbedTests {
         #expect(embed?.htmlURL == "https://github.com/ggml-org/llama.cpp/releases/tag/b10213")
         #expect(embed?.body?.contains("rotated kv cache") == true)
         #expect(GitHubContentService.parse(data: Data("junk".utf8)) == nil)
+        #expect(GitHubContentService.parse(data: Data("[]".utf8)) == nil)
     }
 }
