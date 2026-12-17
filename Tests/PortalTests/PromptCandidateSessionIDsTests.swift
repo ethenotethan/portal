@@ -72,6 +72,20 @@ internal final class PromptCandidateSessionIDsTests: XCTestCase {
         )
     }
 
+    internal func testUnendedTerminalStatesRemainCandidatesBeforeEndedHistory() {
+        for state in [SessionRunState.failed, .canceled] {
+            let sessions = [
+                session("ended", ended: true),
+                session("unended-terminal", runState: state),
+            ]
+            XCTAssertEqual(
+                promptCandidateSessionIDs(sessions),
+                ["unended-terminal", "ended"],
+                "an unended \(state.rawValue) session may still have a resumable agent"
+            )
+        }
+    }
+
     internal func testEndedSessionWithStaleLiveStateStillRanksLast() {
         let sessions = [
             session("ended-but-stale", runState: .streaming, ended: true),
