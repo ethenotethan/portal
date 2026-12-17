@@ -14195,17 +14195,9 @@
     ]
   },
   "layout": {
-    "counts": {
-      "lazy_stack_without_viewport": 1
-    },
-    "total": 1,
-    "sites": [
-      {
-        "file": "Sources/Portal/Views/Wiki/WikiEventFeedView.swift",
-        "line": 82,
-        "kind": "lazy_stack_without_viewport"
-      }
-    ]
+    "counts": {},
+    "total": 0,
+    "sites": []
   },
   "slowtests": {
     "threshold_seconds": 5.0,
