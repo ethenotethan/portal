@@ -340,6 +340,19 @@ internal struct SessionsFilterStateTests {
         #expect(state.filteredSessions(from: sessions).map(\.id) == ["started-after", "active-after"])
     }
 
+    @Test("time window presets expose stable labels and identify custom ranges")
+    internal func timeWindowPresentationMetadata() {
+        let presets = SessionsFilterState.TimeWindow.presets
+        #expect(presets == [.all, .hour, .day, .week, .month])
+        #expect(presets.map(\.label) == ["All time", "Last hour", "Last 24h", "Last 7d", "Last 30d"])
+        #expect(presets.allSatisfy { !$0.isCustom })
+
+        let custom = SessionsFilterState.TimeWindow.since(Date(timeIntervalSince1970: 1_000))
+        #expect(custom.isCustom)
+        #expect(custom.label.hasPrefix("Since "))
+        #expect(custom.label.count > "Since ".count)
+    }
+
     @Test("recent sort prefers last activity, then start time")
     internal func sortsByRecentActivity() {
         let state = SessionsFilterState()
@@ -405,6 +418,9 @@ internal struct SessionsFilterStateTests {
         #expect(reloaded.searchText == "tool call")
 
         reloaded.deletePreset(id: preset.id)
+        #expect(SessionsFilterState().savedPresets.isEmpty)
+
+        defaults.set(Data("not-json".utf8), forKey: presetsKey)
         #expect(SessionsFilterState().savedPresets.isEmpty)
     }
 }
