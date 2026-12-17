@@ -24,22 +24,3 @@ struct JSONRPCError: Decodable, Equatable {
 
     static let methodNotFound = JSONRPCError(code: -32601, message: "method not found")
 }
-
-/// Inbound JSON-RPC event (server-initiated, no request id).
-struct JSONRPCEventMessage: Decodable {
-    let jsonrpc: String
-    let method: String // always "event"
-    let params: EventParams
-
-    struct EventParams: Decodable {
-        let type: String
-        let sessionID: String?
-        let payload: AnyCodable?
-
-        enum CodingKeys: String, CodingKey {
-            case type
-            case sessionID = "session_id"
-            case payload
-        }
-    }
-}
