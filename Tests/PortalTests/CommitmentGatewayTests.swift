@@ -145,6 +145,40 @@ internal struct CommitmentGatewayTests {
         #expect(reviews.first?.state.label == "Review failed")
     }
 
+    @Test("Scheduled review projection rejects cross-session, impossible, and duplicate activity")
+    internal func scheduledReviewProjectionFailsClosed() {
+        func row(
+            id: String,
+            source: String = "source-a",
+            state: String = "failed",
+            finishedAt: AnyCodable = .double(3),
+            due: AnyCodable = .double(1)
+        ) -> AnyCodable {
+            .dictionary([
+                "id": .string(id),
+                "commitment_id": .string("c1"),
+                "source_session_id": .string(source),
+                "due": due,
+                "started_at": .double(2),
+                "finished_at": finishedAt,
+                "state": .string(state),
+            ])
+        }
+
+        let reviews = CommitmentReviewActivity.project([
+            "idle_attempts": .array([
+                row(id: "cross-session", source: "source-b"),
+                row(id: "unfinished-failure", finishedAt: .null),
+                row(id: "finished-dispatch", state: "dispatched"),
+                row(id: "non-finite", due: .double(.infinity)),
+                row(id: "valid"),
+                row(id: "valid"),
+            ]),
+        ], source: "source-a")
+
+        #expect(reviews.map(\.id) == ["valid"])
+    }
+
     @Test("Association and refresh send the exact durable source, ID and revision")
     internal func associationWireContract() async throws {
         let client = CommitmentRPCPeer()
