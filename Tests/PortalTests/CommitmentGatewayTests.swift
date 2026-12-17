@@ -126,6 +126,25 @@ internal struct CommitmentGatewayTests {
         #expect(try await !client.advertisesScheduledCommitmentReviews())
     }
 
+    @Test("Malformed scheduled review rows do not hide later valid activity")
+    internal func malformedScheduledReviewRow() {
+        let valid: AnyCodable = .dictionary([
+            "id": .string("idle-valid"),
+            "commitment_id": .string("c1"),
+            "source_session_id": .string("source-a"),
+            "due": .double(1),
+            "started_at": .double(2),
+            "finished_at": .double(3),
+            "state": .string("failed"),
+        ])
+        let reviews = CommitmentReviewActivity.project([
+            "idle_attempts": .array([.string("malformed"), valid]),
+        ], source: "source-a")
+
+        #expect(reviews.map(\.id) == ["idle-valid"])
+        #expect(reviews.first?.state.label == "Review failed")
+    }
+
     @Test("Association and refresh send the exact durable source, ID and revision")
     internal func associationWireContract() async throws {
         let client = CommitmentRPCPeer()
