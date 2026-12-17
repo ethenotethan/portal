@@ -18,6 +18,35 @@ internal struct SessionMetaSyncServiceTests {
         )
     }
 
+    @Test("config documents preserve per-session metadata across the wire boundary")
+    internal func documentCodableRoundTrip() throws {
+        let updatedAt = Date(timeIntervalSince1970: 100)
+        var document = SessionMetaSyncService.Document()
+        #expect(document.entries.isEmpty)
+        #expect(document.deviceID.isEmpty)
+
+        document.deviceID = "local-device"
+        document.entries["session-1"] = SessionMetaSyncService.Entry(
+            customTitle: "Pinned work",
+            pinned: true,
+            archived: false,
+            tags: ["active", "personal"],
+            updatedAt: updatedAt
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        let decoded = try decoder.decode(
+            SessionMetaSyncService.Document.self,
+            from: encoder.encode(document)
+        )
+
+        #expect(decoded.deviceID == document.deviceID)
+        #expect(decoded.entries == document.entries)
+    }
+
     @Test("newer remote entries replace local values without requiring a push")
     internal func remoteNewerWins() {
         let older = Date(timeIntervalSince1970: 100)
