@@ -35,10 +35,12 @@ internal enum PortalDeepLink: Equatable {
                 return nil
             }
         case "artifact":
-            // Treat the opaque persisted id as one encoded path component.
+            // Treat the opaque persisted id as exactly one encoded path component.
             let encodedPath = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
-            let encoded = String(encodedPath.drop(while: { $0 == "/" }))
+            guard encodedPath.hasPrefix("/") else { return nil }
+            let encoded = String(encodedPath.dropFirst())
             guard !encoded.isEmpty,
+                  !encoded.contains("/"),
                   let id = encoded.removingPercentEncoding,
                   !id.isEmpty else { return nil }
             self = .artifact(id)

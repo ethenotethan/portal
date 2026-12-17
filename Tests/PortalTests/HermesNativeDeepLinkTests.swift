@@ -62,10 +62,12 @@ internal struct HermesNativeDeepLinkTests {
         #expect(PortalDeepLink(url: URL(string: "hermesnative://session/")!) == nil)
     }
 
-    @Test("An artifact link with no persisted id is not a valid link")
-    internal func artifactRequiresID() {
+    @Test("An artifact link requires exactly one encoded id component")
+    internal func artifactRequiresOneEncodedID() {
         #expect(PortalDeepLink(url: URL(string: "hermesnative://artifact")!) == nil)
         #expect(PortalDeepLink(url: URL(string: "hermesnative://artifact/")!) == nil)
+        #expect(PortalDeepLink(url: URL(string: "hermesnative://artifact/first/second")!) == nil)
+        #expect(artifactID(PortalDeepLink(url: URL(string: "hermesnative://artifact/first%2Fsecond")!)) == "first/second")
     }
 
     @Test("an artifact request waits for the exact persisted id")
