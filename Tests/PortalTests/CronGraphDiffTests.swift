@@ -244,6 +244,23 @@ internal struct CronGraphDiffTests {
         #expect(summaries(after, before) == ["sweep no longer maintains Bangkok"])
     }
 
+    @Test("a service relationship states its predicate as readable topology")
+    internal func relationshipEdgeStatesItsPredicate() {
+        let nodes = [service("service:radio", "radio"), service("service:portal", "portal")]
+        let before = CronGraph(nodes: nodes, edges: [])
+        let after = CronGraph(nodes: nodes, edges: [
+            CronGraphEdge(
+                source: "service:radio",
+                target: "service:portal",
+                type: "feeds_audio_to",
+                edgeClass: "relationship"
+            ),
+        ])
+
+        #expect(summaries(before, after) == ["radio now feeds audio to portal"])
+        #expect(summaries(after, before) == ["radio no longer feeds audio to portal"])
+    }
+
     @Test("retyping an edge is a removal plus an addition")
     internal func retypedEdgesAreTwoStatements() {
         // Edge identity includes the type, and it should: a job that used to write
