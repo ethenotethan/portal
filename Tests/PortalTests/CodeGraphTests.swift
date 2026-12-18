@@ -97,6 +97,23 @@ internal struct CodeGraphTests {
         #expect(!edge.isFlow)
     }
 
+    @Test("code.graph ignores malformed entries without discarding valid neighbors")
+    internal func ignoresMalformedEntries() throws {
+        let json = """
+        {"code_control":{"pull_request":9},
+         "nodes":[{}, {"id":""}, {"id":"valid","kind":"class"}],
+         "edges":[{"source":"valid"}, {"target":"valid"},
+                  {"source":"valid","target":"external"}],
+         "communities":{"1":["valid",7]}}
+        """
+        let graph = try decodeCode(json)
+
+        #expect(graph.codeControl?.pullRequest == 9)
+        #expect(graph.nodes.map(\.id) == ["valid"])
+        #expect(graph.edges.map(\.id) == ["valid->external:references"])
+        #expect(graph.communities == ["1": ["valid"]])
+    }
+
     @Test("code.graph missing nodes/edges arrays throws")
     internal func rejectsMalformedCodeGraph() {
         #expect(throws: (any Error).self) {
