@@ -228,6 +228,27 @@ internal struct CommitmentGatewayTests {
         #expect(capabilities.supportsCommitmentPushMute)
     }
 
+    @Test("Follow capability requires every read and mutation method")
+    internal func followCapability() {
+        let methods = [
+            "commitments.follow.get",
+            "commitments.follow.opt_in",
+            "commitments.follow.revoke",
+        ]
+        var capabilities = GatewayCapabilities.fallback(reason: "legacy")
+        #expect(!capabilities.supportsCommitmentFollow)
+
+        for omitted in methods.indices {
+            capabilities.capabilityNames = Set(methods.enumerated().compactMap { index, method in
+                index == omitted ? nil : method
+            })
+            #expect(!capabilities.supportsCommitmentFollow)
+        }
+
+        capabilities.capabilityNames = Set(methods)
+        #expect(capabilities.supportsCommitmentFollow)
+    }
+
     @Test("Follow uses the durable source and only a confirmed server revision")
     internal func followWireContract() async throws {
         let client = CommitmentRPCPeer()
