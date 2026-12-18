@@ -407,6 +407,44 @@ internal struct SessionHealthMonitorTests {
         #expect(recorder.isEmpty, "healthy: no bundle")
     }
 
+    @Test("late-bound readers and bundle handlers replace bootstrap dependencies")
+    internal func lateBoundDependencies() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let clock = Clock()
+        let bootstrapRecorder = Recorder()
+        let replacementRecorder = Recorder()
+        let monitor = makeMonitor(root: root, clock: clock, recorder: bootstrapRecorder) { _, _ in
+            [SessionHealthAssessor.Finding(rule: "test", reason: "late binding")]
+        }
+
+        monitor.attachMainActorReader {
+            SessionHealthMainActorReading(
+                gatewayState: "reconnecting",
+                pendingRequests: 7,
+                reconnectAttempt: 3,
+                lastRTTms: 91,
+                sessionsOpen: 5,
+                artifactsInMemory: 8
+            )
+        }
+        monitor.setBundleHandler { url, findings in
+            replacementRecorder.record(url, findings)
+        }
+
+        await monitor.tick()
+
+        let sample = try #require(monitor.recentSamples().last)
+        #expect(sample.gatewayState == "reconnecting")
+        #expect(sample.pendingRequests == 7)
+        #expect(sample.reconnectAttempt == 3)
+        #expect(sample.lastRTTms == 91)
+        #expect(sample.sessionsOpen == 5)
+        #expect(sample.artifactsInMemory == 8)
+        #expect(bootstrapRecorder.isEmpty)
+        #expect(replacementRecorder.last?.1 == ["test: late binding"])
+    }
+
     @Test("long sessions retain only the newest bounded health samples")
     internal func sampleHistoryIsBounded() async throws {
         let root = try temporaryRoot()
