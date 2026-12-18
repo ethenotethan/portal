@@ -152,6 +152,17 @@ internal struct LocalDiscussionBriefingTests {
         #expect(briefing.promptBlock?.contains("last message") == false)
     }
 
+    @Test("a preview keeps an untitled session in the briefing")
+    internal func keepsPreviewOnlySession() {
+        let briefing = LocalDiscussionBriefing.build(
+            from: [Self.session(id: "a", preview: "waiting for the deploy")],
+            now: Self.now
+        )
+        #expect(briefing.entries.first?.title == "Untitled session")
+        #expect(briefing.entries.first?.preview == "waiting for the deploy")
+        #expect(briefing.promptBlock?.contains("- Untitled session") == true)
+    }
+
     @Test("ages are phrased the way someone would say them out loud")
     internal func phrasesAges() {
         func age(minutesAgo: Double?) -> String {
