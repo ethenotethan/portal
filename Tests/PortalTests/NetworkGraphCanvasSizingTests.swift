@@ -261,4 +261,18 @@ internal struct NetworkGraphCanvasSizingTests {
         #expect(semantics.nodeLegend.count == 2)
         #expect(semantics.edgeLegend.count == 1)
     }
+
+    @Test("interactive graph adapter rejects unknown nodes and out-of-range edges")
+    internal func interactiveGraphSemanticsRejectInvalidLookups() throws {
+        let spec = try #require(NetworkGraphSpec.parse("""
+        {"nodes": [{"id": "worker"}, {"id": "file"}],
+         "edges": [{"from": "worker", "to": "file", "type": "writes"}]}
+        """))
+        let semantics = NetworkGraphInteractiveSemantics(spec: spec)
+
+        #expect(semantics.node(id: "missing") == nil)
+        #expect(semantics.edge(at: -1) == nil)
+        #expect(semantics.edge(at: spec.edges.endIndex) == nil)
+        #expect(semantics.appearance(at: spec.edges.endIndex) == nil)
+    }
 }
