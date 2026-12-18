@@ -1026,6 +1026,7 @@ client.eventStream
         gatewayClient = nil
         sessionSwitchGeneration += 1
         sessionStates.removeAll()
+        backgroundTurnBuffers.removeAll()
         freshThreadRuntimes.removeAll()
         privateThreadSessions.removeAll()
         privateThreadReplies = [:]
