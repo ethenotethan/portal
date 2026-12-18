@@ -42,6 +42,31 @@ internal struct SessionRunHistoryStoreTests {
         #expect(afterDuplicate.status == .completed)
     }
 
+    @Test("run history keeps the newest 200 events per session without trimming neighbors")
+    @MainActor
+    internal func runHistoryIsBoundedPerSession() throws {
+        let targetSessionID = "bounded-target-\(UUID().uuidString)"
+        let neighborSessionID = "bounded-neighbor-\(UUID().uuidString)"
+        let store = SessionRunHistoryStore.shared
+
+        store.recordRunStart(sessionID: targetSessionID)
+        let oldestID = try #require(store.events(for: targetSessionID).first?.id)
+        store.recordRunStart(sessionID: neighborSessionID)
+        for _ in 1..<200 {
+            store.recordRunStart(sessionID: targetSessionID)
+        }
+        let beforeOverflow = Set(store.events(for: targetSessionID).map(\.id))
+
+        store.recordRunStart(sessionID: targetSessionID)
+
+        let retained = store.events(for: targetSessionID)
+        let retainedIDs = Set(retained.map(\.id))
+        #expect(retained.count == 200)
+        #expect(!retainedIDs.contains(oldestID))
+        #expect(retainedIDs.subtracting(beforeOverflow).count == 1)
+        #expect(store.events(for: neighborSessionID).count == 1)
+    }
+
     @Test("run completion remains isolated to its session")
     @MainActor
     internal func runEndIsSessionScoped() throws {
