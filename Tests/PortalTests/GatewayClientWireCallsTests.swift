@@ -76,6 +76,23 @@ internal struct GatewayClientWireCallsTests {
         #expect(remainingAfterAnswer.isEmpty)
         #expect(backend.clarifyAnswers == ["", "yes"])
     }
+
+    @Test("the default backend rejects unsupported voice operations with an actionable error")
+    internal func backendVoiceDefaultsReject() async {
+        let backend = LegacyBackendSpy()
+
+        for operation in [
+            { try await backend.voiceToggle(action: "status") as Any },
+            { try await backend.voiceRecord(action: "start") as Any },
+        ] {
+            do {
+                _ = try await operation()
+                Issue.record("expected unsupported voice operation to throw")
+            } catch {
+                #expect(error.localizedDescription == "Voice features not supported by this backend")
+            }
+        }
+    }
 }
 
 /// A backend that predates request ids and per-question locking: it implements
@@ -105,7 +122,5 @@ private final class LegacyBackendSpy: AgentBackend {
     internal func uploadFile(data: Data, filename: String, mimeType: String, sessionID: String?) async throws -> String { filename }
     internal func downloadFile(from url: URL, token: String?) async throws -> Data { Data() }
     internal func attachImage(path: String, sessionID: String?) async throws {}
-    internal func voiceToggle(action: String) async throws -> [String: AnyCodable]? { [:] }
-    internal func voiceRecord(action: String) async throws {}
     internal func recordDroppedEvent(_ event: GatewayEvent, sessionID: String?, reason: String) {}
 }
