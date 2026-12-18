@@ -23,4 +23,24 @@ internal struct SessionErrorIsolationTests {
         #expect(vm.error == "background failed")
         #expect(vm.avatarState == .error)
     }
+
+    @Test("leaving a failed session clears its error from the next session")
+    internal func switchingAwayFromErrorRestoresCleanState() {
+        let vm = ChatViewModel()
+
+        _ = vm.beginSwitchToSession(key: "failed-session")
+        vm.receiveGatewayEventForTesting(.error(message: "failed session only"), sessionID: "failed-session")
+        #expect(vm.error == "failed session only")
+        #expect(vm.avatarState == .error)
+
+        _ = vm.beginSwitchToSession(key: "clean-session")
+
+        #expect(vm.currentSessionID == "clean-session")
+        #expect(vm.error == nil)
+        #expect(vm.avatarState == .idle)
+
+        _ = vm.beginSwitchToSession(key: "failed-session")
+        #expect(vm.error == "failed session only")
+        #expect(vm.avatarState == .error)
+    }
 }
