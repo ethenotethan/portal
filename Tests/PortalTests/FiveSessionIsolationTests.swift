@@ -32,4 +32,39 @@ internal struct FiveSessionIsolationTests {
         }
         #expect(vm.currentSessionID == sessionIDs.last)
     }
+
+    @Test("five interleaved sessions restore only their own active tool")
+    @MainActor
+    internal func fiveInterleavedSessionToolsRemainIsolated() async {
+        let vm = ChatViewModel()
+        let sessionIDs = (1...5).map { "tool-session-\($0)" }
+
+        for sessionID in sessionIDs {
+            _ = vm.beginSwitchToSession(key: sessionID)
+            vm.receiveGatewayEventForTesting(.messageStart, sessionID: sessionID)
+        }
+
+        // Keep the fifth session visible while tool events arrive for all five;
+        // the first four therefore exercise the background-session persistence path.
+        for (index, sessionID) in sessionIDs.enumerated() {
+            vm.receiveGatewayEventForTesting(
+                .toolStart(payload: ToolStartPayload(
+                    toolID: "tool-\(index + 1)",
+                    name: "tool-name-\(index + 1)",
+                    context: "session-context-\(index + 1)"
+                )),
+                sessionID: sessionID
+            )
+        }
+
+        for (index, sessionID) in sessionIDs.enumerated() {
+            _ = vm.beginSwitchToSession(key: sessionID)
+            #expect(vm.activeToolCalls.count == 1)
+            #expect(vm.activeToolCalls["tool-\(index + 1)"]?.name == "tool-name-\(index + 1)")
+            for otherIndex in sessionIDs.indices where otherIndex != index {
+                #expect(vm.activeToolCalls["tool-\(otherIndex + 1)"] == nil)
+            }
+        }
+        #expect(vm.streamingSessionIDsForTesting == Set(sessionIDs))
+    }
 }
