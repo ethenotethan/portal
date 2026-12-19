@@ -87,6 +87,32 @@ internal struct ChatHistoryStoreTests {
         #expect(missing == nil)
     }
 
+    @Test("synchronous resume rejects corrupt history without affecting another session")
+    internal func synchronousResumeIsolatesCorruptTranscript() throws {
+        let store = ChatHistoryStore.shared
+        let directory = store.sessionsDirectoryForTesting
+        let validID = "history-sync-valid-\(UUID().uuidString)"
+        let corruptID = "history-sync-corrupt-\(UUID().uuidString)"
+        let validFile = directory.appendingPathComponent("\(validID).json")
+        let corruptFile = directory.appendingPathComponent("\(corruptID).json")
+        defer {
+            try? FileManager.default.removeItem(at: validFile)
+            try? FileManager.default.removeItem(at: corruptFile)
+        }
+        let messages = [
+            ChatMessage(role: .user, content: "healthy session"),
+            ChatMessage(role: .assistant, content: "healthy reply"),
+        ]
+        try JSONEncoder().encode(messages).write(to: validFile, options: .atomic)
+        try Data("not json".utf8).write(to: corruptFile, options: .atomic)
+
+        let corrupt = store.loadMessages(forSession: corruptID)
+        let valid = store.loadMessages(forSession: validID)
+
+        #expect(corrupt == nil)
+        #expect(valid?.map(\.content) == ["healthy session", "healthy reply"])
+    }
+
     @Test("local session discovery includes only JSON transcripts and returns stable IDs")
     internal func localSessionDiscoveryFiltersSidecars() throws {
         let store = ChatHistoryStore.shared
