@@ -25,6 +25,10 @@ internal struct FiveSessionIsolationTests {
             for otherIndex in sessionIDs.indices where otherIndex != index {
                 #expect(!transcript.contains("token-\(otherIndex + 1)"))
             }
+
+            _ = vm.beginSwitchToSession(key: sessionID)
+            let visibleTranscript = vm.messages.map(\.content).joined()
+            #expect(visibleTranscript == transcript)
         }
         #expect(vm.currentSessionID == sessionIDs.last)
     }
