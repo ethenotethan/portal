@@ -1558,6 +1558,7 @@ client.eventStream
         self.pendingClarify = nil
         self.avatarState = .idle
         self.error = nil
+        self.isRemoteTurn = false
         self.activeSkills = []
         self.loadedSkills = []
         // An uncached session's model is unknown — keeping the previous
