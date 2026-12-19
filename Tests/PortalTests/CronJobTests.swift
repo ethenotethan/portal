@@ -42,6 +42,32 @@ internal struct CronJobTests {
         #expect(jobs.count == 1)
     }
 
+    @Test("different job IDs remain distinct in equality and sets")
+    internal func differentIDsRemainDistinct() {
+        func job(id: String) -> CronJob {
+            CronJob(
+                id: id,
+                name: "Daily report",
+                schedule: "every 24h",
+                nextRunAt: nil,
+                lastRunAt: nil,
+                lastStatus: nil,
+                enabled: true,
+                state: "scheduled",
+                deliver: "local",
+                promptPreview: nil,
+                prompt: nil,
+                lastError: nil
+            )
+        }
+
+        let first = job(id: "daily-report")
+        let second = job(id: "weekly-report")
+
+        #expect(first != second)
+        #expect(Set([first, second]).count == 2)
+    }
+
     @Test("prompt truncation reflects previews until a full prompt is fetched")
     internal func promptTruncationState() {
         func job(preview: String?, prompt: String? = nil) -> CronJob {
