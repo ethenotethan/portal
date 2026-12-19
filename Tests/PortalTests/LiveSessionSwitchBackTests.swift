@@ -240,6 +240,20 @@ internal struct LiveSessionSwitchBackTests {
         #expect(tail.last?.id == shell.id)
     }
 
+    /// A remotely-started turn can arrive without a local user bubble. The shell
+    /// is still the identity that routes the rest of the stream, so it must be
+    /// carried even when there is no prompt to walk back to.
+    @Test("a promptless live turn still carries its streaming shell")
+    internal func promptlessLiveTurnKeepsShell() {
+        let settled = ChatMessage(role: .assistant, content: "earlier answer")
+        let shell = ChatMessage(role: .assistant, content: "", isStreaming: true)
+
+        let tail = ChatViewModel.liveTurnTail(of: [settled, shell], streamingID: shell.id)
+
+        #expect(tail.count == 1)
+        #expect(tail.first?.id == shell.id)
+    }
+
     /// No shell means there is no live turn to carry, and the caller falls back
     /// to plain history.
     @Test("no streaming shell yields no tail")
