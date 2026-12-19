@@ -56,11 +56,28 @@ internal struct FiveSessionIsolationTests {
                 sessionID: sessionID
             )
         }
+        for (index, sessionID) in sessionIDs.enumerated() {
+            vm.receiveGatewayEventForTesting(
+                .toolComplete(payload: ToolCompletePayload(
+                    toolID: "tool-\(index + 1)",
+                    name: "tool-name-\(index + 1)",
+                    summary: "result-\(index + 1)",
+                    durationSeconds: Double(index + 1),
+                    inlineDiff: nil,
+                    todos: nil
+                )),
+                sessionID: sessionID
+            )
+        }
 
         for (index, sessionID) in sessionIDs.enumerated() {
             _ = vm.beginSwitchToSession(key: sessionID)
             #expect(vm.activeToolCalls.count == 1)
-            #expect(vm.activeToolCalls["tool-\(index + 1)"]?.name == "tool-name-\(index + 1)")
+            let tool = vm.activeToolCalls["tool-\(index + 1)"]
+            #expect(tool?.name == "tool-name-\(index + 1)")
+            #expect(tool?.summary == "result-\(index + 1)")
+            #expect(tool?.durationSeconds == Double(index + 1))
+            #expect(tool?.isComplete == true)
             for otherIndex in sessionIDs.indices where otherIndex != index {
                 #expect(vm.activeToolCalls["tool-\(otherIndex + 1)"] == nil)
             }
