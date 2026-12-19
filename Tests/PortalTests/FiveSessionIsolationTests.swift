@@ -67,4 +67,28 @@ internal struct FiveSessionIsolationTests {
         }
         #expect(vm.streamingSessionIDsForTesting == Set(sessionIDs))
     }
+
+    @Test("five failed sessions restore only their own error state")
+    @MainActor
+    internal func fiveSessionErrorsRemainIsolated() {
+        let vm = ChatViewModel()
+        let sessionIDs = (1...5).map { "error-session-\($0)" }
+
+        for (index, sessionID) in sessionIDs.enumerated() {
+            _ = vm.beginSwitchToSession(key: sessionID)
+            vm.receiveGatewayEventForTesting(
+                .error(message: "failure-\(index + 1)"),
+                sessionID: sessionID
+            )
+        }
+
+        for (index, sessionID) in sessionIDs.enumerated() {
+            _ = vm.beginSwitchToSession(key: sessionID)
+            #expect(vm.error == "failure-\(index + 1)")
+            #expect(vm.avatarState == .error)
+            for otherIndex in sessionIDs.indices where otherIndex != index {
+                #expect(vm.error != "failure-\(otherIndex + 1)")
+            }
+        }
+    }
 }
