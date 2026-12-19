@@ -263,6 +263,35 @@ internal struct CanvasRelayoutGuardTests {
         )
     }
 
+    @Test("Private chat home bounds the lazy root list at the scroll view")
+    internal func privateChatRootListHasHeightGuard() throws {
+        let source = try Self.sourceWithoutComments("Views/PrivateChatView.swift")
+        let scroll = try #require(source.range(of: "ScrollView {"))
+        let end = try #require(source[scroll.upperBound...].range(of: "\n                    }\n"))
+        #expect(source[end.upperBound...].hasPrefix("                    .frame(minHeight: 0, maxHeight: .infinity)"))
+    }
+
+    @Test("The private thread transcript bounds the scroll view before applying scroll behavior")
+    internal func privateThreadTranscriptHasHeightGuard() throws {
+        let source = try Self.sourceWithoutComments("Views/PrivateChatThreadView.swift")
+        let scroll = try #require(source.range(of: "private var transcriptScroll: some View {\n        ScrollView {"))
+        let end = try #require(source[scroll.upperBound...].range(of: "\n        }\n"))
+        #expect(source[end.upperBound...].hasPrefix("        .frame(minHeight: 0, maxHeight: .infinity)"))
+    }
+
+    @Test("The Activity scroll view has a minimum height and retains its split-pane cap")
+    internal func privateThreadActivityHasHeightGuard() throws {
+        let source = try Self.sourceWithoutComments("Views/PrivateChatThreadView.swift")
+        let activity = try #require(source.range(of: "private func activityPane("))
+        let scroll = try #require(source[activity.upperBound...].range(of: "ScrollView {"))
+        let end = try #require(source[scroll.upperBound...].range(of: "\n                }\n"))
+        let modifiers = """
+                        .accessibilityIdentifier("portalThreadActivityScroll")
+                        .frame(minHeight: 0, maxHeight: activity.graph.turns.isEmpty ? 225 : 345)
+        """
+        #expect(source[end.upperBound...].hasPrefix(modifiers))
+    }
+
     // MARK: - The transcript is eager
 
     @Test("the canvas transcript is eager, not lazy")
