@@ -68,6 +68,10 @@ internal struct FiveSessionIsolationTests {
             )
             #expect(vm.messages.last?.content == "final-\(index + 1)")
             #expect(vm.messages.last?.isStreaming == false)
+            #expect(
+                vm.streamingSessionIDsForTesting == Set(sessionIDs.dropFirst(index + 1)),
+                "completing one session must leave every other in-flight session streaming"
+            )
             for otherIndex in sessionIDs.indices where otherIndex != index {
                 #expect(vm.messages.allSatisfy { $0.content != "final-\(otherIndex + 1)" })
             }
