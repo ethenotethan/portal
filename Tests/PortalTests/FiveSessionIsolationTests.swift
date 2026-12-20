@@ -33,6 +33,49 @@ internal struct FiveSessionIsolationTests {
         #expect(vm.currentSessionID == sessionIDs.last)
     }
 
+    @Test("five interleaved sessions complete only their own streaming reply")
+    @MainActor
+    internal func fiveInterleavedSessionCompletionsRemainIsolated() {
+        let vm = ChatViewModel()
+        let sessionIDs = (1...5).map { "completion-session-\($0)" }
+
+        for sessionID in sessionIDs {
+            vm.createLocalTestSession(id: sessionID)
+        }
+        vm.createLocalTestSession(id: "completion-sentinel")
+
+        for (index, sessionID) in sessionIDs.enumerated() {
+            vm.receiveGatewayEventForTesting(.messageStart, sessionID: sessionID)
+            vm.receiveGatewayEventForTesting(
+                .messageDelta(text: "partial-\(index + 1)", rendered: nil),
+                sessionID: sessionID
+            )
+        }
+        vm.flushDeltaBuffersForTesting()
+
+        for (index, sessionID) in sessionIDs.enumerated() {
+            _ = vm.beginSwitchToSession(key: sessionID)
+            vm.receiveGatewayEventForTesting(
+                .messageComplete(payload: MessageCompletePayload(
+                    text: "final-\(index + 1)",
+                    status: "complete",
+                    usage: nil,
+                    reasoning: nil,
+                    rendered: nil,
+                    warning: nil
+                )),
+                sessionID: sessionID
+            )
+            #expect(vm.messages.last?.content == "final-\(index + 1)")
+            #expect(vm.messages.last?.isStreaming == false)
+            for otherIndex in sessionIDs.indices where otherIndex != index {
+                #expect(vm.messages.allSatisfy { $0.content != "final-\(otherIndex + 1)" })
+            }
+        }
+
+        #expect(vm.streamingSessionIDsForTesting.isEmpty)
+    }
+
     @Test("five interleaved sessions restore only their own active tool")
     @MainActor
     internal func fiveInterleavedSessionToolsRemainIsolated() async {
