@@ -543,6 +543,10 @@ final class ChatViewModel: ObservableObject {
 
     private struct SessionRuntimeState {
         var messages: [ChatMessage] = []
+        /// Unsent composer text belongs to the session where it was written.
+        /// Keeping it in the per-session runtime prevents private draft content
+        /// from appearing in another conversation after a sidebar switch.
+        var inputText: String = ""
         var isStreaming: Bool = false
         var isSessionReady: Bool = false
         var approvalQueue = ApprovalQueue()
@@ -1266,6 +1270,7 @@ client.eventStream
         let displayID = displaySessionID(for: sessionID)
         sessionStates[displayID] = SessionRuntimeState(
             messages: messages,
+            inputText: inputText,
             isStreaming: isStreaming,
             isSessionReady: isSessionReady,
             approvalQueue: approvalQueue,
@@ -1345,6 +1350,7 @@ client.eventStream
         // Lazy-reload messages evicted on session switch — use background load
         sessionID = runtimeID ?? runtimeSessionID(for: displayID)
         messages = state.messages
+        inputText = state.inputText
         isStreaming = state.isStreaming
         isSessionReady = state.isSessionReady
         setApprovalQueue(state.approvalQueue)
@@ -1550,6 +1556,7 @@ client.eventStream
         resetTurnScopedGraphsIfSwitching(to: key)
         self.sessionID = runtimeSessionID(for: key)
         self.messages = []
+        self.inputText = ""
         self.isSessionReady = true
         self.isStreaming = false
         self.streamingMessageID = nil
