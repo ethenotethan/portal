@@ -1744,6 +1744,7 @@ client.eventStream
                     // the session's identity.
                     sessionStates[key] = SessionRuntimeState(
                         messages: parsedMessages,
+                        inputText: inputText,
                         isStreaming: false,
                         isSessionReady: true,
                         sessionTitle: latestStateBeforeApply?.sessionTitle ?? cachedBeforeResume?.sessionTitle ?? sessionTitle,
