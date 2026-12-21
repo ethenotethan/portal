@@ -547,6 +547,10 @@ final class ChatViewModel: ObservableObject {
         /// Keeping it in the per-session runtime prevents private draft content
         /// from appearing in another conversation after a sidebar switch.
         var inputText: String = ""
+        /// Attachments staged in the composer are private session content just
+        /// like its draft text. A switch must not make one session's files
+        /// available to submit from another session.
+        var pendingAttachments: [MediaAttachment] = []
         var isStreaming: Bool = false
         var isSessionReady: Bool = false
         var approvalQueue = ApprovalQueue()
@@ -1191,6 +1195,7 @@ client.eventStream
                 // Preserve any locally visible state that is newer/richer than
                 // disk history, but prefer the live runtime stream fields.
                 displayState.messages = runtimeState.messages
+                displayState.pendingAttachments = runtimeState.pendingAttachments
                 displayState.isStreaming = runtimeState.isStreaming
                 displayState.streamingMessageID = runtimeState.streamingMessageID
                 displayState.approvalQueue = runtimeState.approvalQueue
@@ -1271,6 +1276,7 @@ client.eventStream
         sessionStates[displayID] = SessionRuntimeState(
             messages: messages,
             inputText: inputText,
+            pendingAttachments: pendingAttachments,
             isStreaming: isStreaming,
             isSessionReady: isSessionReady,
             approvalQueue: approvalQueue,
@@ -1351,6 +1357,7 @@ client.eventStream
         sessionID = runtimeID ?? runtimeSessionID(for: displayID)
         messages = state.messages
         inputText = state.inputText
+        pendingAttachments = state.pendingAttachments
         isStreaming = state.isStreaming
         isSessionReady = state.isSessionReady
         setApprovalQueue(state.approvalQueue)
@@ -1557,6 +1564,7 @@ client.eventStream
         self.sessionID = runtimeSessionID(for: key)
         self.messages = []
         self.inputText = ""
+        self.pendingAttachments = []
         self.isSessionReady = true
         self.isStreaming = false
         self.streamingMessageID = nil
@@ -1745,6 +1753,7 @@ client.eventStream
                     sessionStates[key] = SessionRuntimeState(
                         messages: parsedMessages,
                         inputText: inputText,
+                        pendingAttachments: pendingAttachments,
                         isStreaming: false,
                         isSessionReady: true,
                         sessionTitle: latestStateBeforeApply?.sessionTitle ?? cachedBeforeResume?.sessionTitle ?? sessionTitle,
@@ -3904,6 +3913,7 @@ client.eventStream
             let cached = sessionStates[displayID]
             sessionStates[displayID] = SessionRuntimeState(
                 messages: history,
+                pendingAttachments: cached?.pendingAttachments ?? [],
                 isStreaming: false,
                 isSessionReady: true,
                 sessionTitle: cached?.sessionTitle ?? "New Chat",
