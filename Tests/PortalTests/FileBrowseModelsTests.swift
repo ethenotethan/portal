@@ -107,4 +107,14 @@ internal struct FileBrowseModelsTests {
         #expect(content.fileName == "x402_snapshot.py") // falls back to requested path
         #expect(content.root == "repo")
     }
+
+    @Test("An empty gateway payload produces safe listing and content defaults")
+    internal func emptyPayloadDefaults() {
+        let listing = FileListing.from([:], requestedRoot: "repo")
+        #expect(listing.entries.isEmpty)
+
+        let content = FileContent.from([:], requestedRoot: "hermes", requestedPath: "missing")
+        #expect(content.content.isEmpty)
+        #expect(content.language.isEmpty)
+    }
 }
