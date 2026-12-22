@@ -46,7 +46,11 @@ internal enum WriterRef: Equatable {
         guard id.hasPrefix("cron_") else { return nil }
         let parts = id.split(separator: "_")
         // cron / jobId / date / time — the job id itself contains no "_".
-        guard parts.count >= 3 else { return nil }
+        guard parts.count == 4,
+              parts[2].count == 8,
+              parts[3].count == 6,
+              parts[2].allSatisfy(\.isNumber),
+              parts[3].allSatisfy(\.isNumber) else { return nil }
         let jobID = String(parts[1])
         return jobID.isEmpty ? nil : jobID
     }
