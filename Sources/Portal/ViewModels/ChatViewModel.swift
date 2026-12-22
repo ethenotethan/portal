@@ -1477,6 +1477,8 @@ client.eventStream
             self.createGeneration += 1
             self.isSessionReady = true
             self.messages = []
+            self.inputText = ""
+            self.pendingAttachments = []
             self.activeToolCalls = [:]
             self.setApprovalQueue(ApprovalQueue())
         self.pendingClarify = nil

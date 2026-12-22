@@ -88,6 +88,27 @@ internal struct NewSessionFirstPromptTests {
         for _ in 0..<50 { await Task.yield() }
     }
 
+    @Test("a newly created session starts with an empty composer")
+    internal func createdSessionStartsWithEmptyComposer() async {
+        let backend = FirstPromptBackendSpy()
+        let vm = ChatViewModel()
+        vm.setGatewayClient(backend)
+
+        let priorSessionID = "prior-session"
+        vm.createLocalTestSession(id: priorSessionID)
+        vm.inputText = "private draft"
+        vm.pendingAttachments = [MediaAttachment(path: "/tmp/private.txt")]
+
+        await vm.createSession()
+
+        #expect(vm.currentSessionID == backend.createdSessionID)
+        #expect(vm.inputText.isEmpty)
+        #expect(vm.pendingAttachments.isEmpty)
+        _ = vm.beginSwitchToSession(key: priorSessionID)
+        #expect(vm.inputText == "private draft")
+        #expect(vm.pendingAttachments.map(\.fileName) == ["private.txt"])
+    }
+
     @Test("a session created after a reconnect sends its first prompt")
     internal func createdSessionSendsFirstPrompt() async {
         let backend = FirstPromptBackendSpy()
