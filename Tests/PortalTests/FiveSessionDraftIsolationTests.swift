@@ -48,4 +48,25 @@ internal struct FiveSessionDraftIsolationTests {
             #expect(viewModel.inputText == "private-draft-\(index + 1)")
         }
     }
+
+    @Test("stable identity binding preserves five runtime-scoped drafts")
+    @MainActor
+    internal func stableIdentityBindingPreservesRuntimeDrafts() {
+        let viewModel = ChatViewModel()
+        let sessions = (1...5).map { index in
+            (runtimeID: "runtime-draft-\(index)", stableID: "stable-draft-\(index)")
+        }
+
+        for (index, session) in sessions.enumerated() {
+            _ = viewModel.beginSwitchToSession(key: session.runtimeID)
+            viewModel.inputText = "bound-private-draft-\(index + 1)"
+            viewModel.bindCurrentGatewaySession(toStableSessionID: session.stableID)
+        }
+
+        for (index, session) in sessions.enumerated() {
+            _ = viewModel.beginSwitchToSession(key: session.stableID)
+            #expect(viewModel.currentSessionID == session.runtimeID)
+            #expect(viewModel.inputText == "bound-private-draft-\(index + 1)")
+        }
+    }
 }
