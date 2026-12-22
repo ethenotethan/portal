@@ -45,6 +45,20 @@ internal struct ConceptLinkerTests {
         #expect(links.isEmpty)
     }
 
+    @Test("an empty reasoning beat does not prevent a later beat from linking")
+    internal func emptyBeatDoesNotStopLaterLinks() {
+        let links = ConceptLinker.link(nodes: [
+            beat("empty", "read the file"),
+            beat("matching", "Review GatewayClient"),
+            tool("tool", name: "read_file", "Reading GatewayClient.swift"),
+        ])
+
+        #expect(links.count == 1)
+        #expect(links.first?.reasoningID == "matching")
+        #expect(links.first?.toolID == "tool")
+        #expect(links.first?.concept == "gatewayclient")
+    }
+
     @Test("one beat links to multiple tools sharing the concept")
     internal func fanOut() {
         let links = ConceptLinker.link(nodes: [
