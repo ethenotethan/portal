@@ -1481,7 +1481,6 @@ client.eventStream
             self.pendingAttachments = []
             self.activeToolCalls = [:]
             self.setApprovalQueue(ApprovalQueue())
-        self.pendingClarify = nil
             self.pendingClarify = nil
             self.streamingMessageID = nil
             self.isStreaming = false
@@ -1820,8 +1819,7 @@ client.eventStream
                 self.messages = []
                 self.activeToolCalls = [:]
                 self.setApprovalQueue(ApprovalQueue())
-        self.pendingClarify = nil
-            self.pendingClarify = nil
+                self.pendingClarify = nil
                 self.isStreaming = false
                 self.streamingMessageID = nil
                 self.avatarState = .idle
