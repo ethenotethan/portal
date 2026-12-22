@@ -25,6 +25,20 @@ internal struct WriterRefTests {
         #expect(WriterRef.parse("agent:s1") == .session(id: "s1"))
     }
 
+    @Test("malformed legacy cron-like session ids are not misattributed to cron jobs")
+    internal func malformedLegacyCronSessionStaysSession() {
+        let malformed = [
+            "cron_job-only",
+            "cron_job_not-a-date_081500",
+            "cron_job_20260729_not-a-time",
+            "cron_job_20260729_081500_extra",
+        ]
+
+        for sessionID in malformed {
+            #expect(WriterRef.parse("agent:\(sessionID)") == .session(id: sessionID))
+        }
+    }
+
     @Test("user and app device stamps both read as the user")
     internal func deviceStampsAreUser() {
         #expect(WriterRef.parse("user:device-1") == .user)
