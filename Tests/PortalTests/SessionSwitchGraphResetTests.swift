@@ -19,23 +19,28 @@ internal struct SessionSwitchGraphResetTests {
         ]))
     }
 
-    @Test("switching sessions clears the previous session's live graph")
-    internal func switchClearsIntegrators() {
+    @Test("five sessions clear the previous session's live graph")
+    internal func fiveSessionSwitchesClearIntegrators() {
         let vm = ChatViewModel()
-        let sessionA = "graph-reset-a-\(UUID().uuidString)"
-        let sessionB = "graph-reset-b-\(UUID().uuidString)"
+        let sessionIDs = (1...5).map { "graph-reset-\($0)-\(UUID().uuidString)" }
 
-        _ = vm.beginSwitchToSession(key: sessionA)
-        vm.receiveGatewayEventForTesting(.messageStart, sessionID: sessionA)
-        vm.receiveGatewayEventForTesting(spawnEvent(id: "agent-a"), sessionID: sessionA)
-        #expect(!vm.subagentGraph.agentNodes.isEmpty, "A's live turn populates the graph")
+        for (index, sessionID) in sessionIDs.enumerated() {
+            _ = vm.beginSwitchToSession(key: sessionID)
+            #expect(vm.subagentGraph.agentNodes.isEmpty)
+            #expect(
+                vm.currentTurnCompactions.isEmpty,
+                "session \(index + 1) must not inherit the previous session's compaction folds"
+            )
 
-        _ = vm.beginSwitchToSession(key: sessionB)
-        #expect(
-            vm.subagentGraph.agentNodes.isEmpty,
-            "B must not inherit A's subagent lanes — that is the stale-widget bug"
-        )
-        #expect(vm.currentTurnCompactions.isEmpty)
+            vm.receiveGatewayEventForTesting(.messageStart, sessionID: sessionID)
+            vm.receiveGatewayEventForTesting(spawnEvent(id: "agent-\(index)"), sessionID: sessionID)
+            vm.receiveGatewayEventForTesting(
+                .statusUpdate(kind: "compressing", text: "Compacting context"),
+                sessionID: sessionID
+            )
+            #expect(!vm.subagentGraph.agentNodes.isEmpty)
+            #expect(vm.currentTurnCompactions.count == 1)
+        }
     }
 
     @Test("re-selecting the same session does not wipe its live graph")
