@@ -115,6 +115,28 @@ internal struct ActivityItemTests {
         #expect(ActivityItem.from(["id": AnyCodable("")]) == nil)
     }
 
+    @Test("activity child links use safe labels and stable fallback identities")
+    internal func childLinkDefaultsAndIdentities() throws {
+        let artifactAction = try #require(ActivityAction.from([
+            "type": AnyCodable("open_artifact"),
+            "artifact_id": AnyCodable("artifact-1"),
+        ]))
+        let urlAction = try #require(ActivityAction.from([
+            "type": AnyCodable("open_url"),
+            "url": AnyCodable("https://example.com/report"),
+        ]))
+        let externalRef = try #require(ActivityExternalRef.from([
+            "url": AnyCodable("https://example.com/source"),
+        ]))
+
+        #expect(artifactAction.label == "open_artifact")
+        #expect(artifactAction.id == "open_artifact-open_artifact-artifact-1")
+        #expect(urlAction.id == "open_url-open_url-https://example.com/report")
+        #expect(externalRef.type == "link")
+        #expect(externalRef.label == "https://example.com/source")
+        #expect(externalRef.id == "https://example.com/source")
+    }
+
     @Test("activity presentation exposes readable status and severity cues")
     internal func presentationCues() {
         var item = ActivityItem(
