@@ -468,9 +468,10 @@ final class SessionListViewModel: ObservableObject {
     /// Adds it to the list immediately with `gatewayID` set so it appears in "My Sessions",
     /// then fires an async task to discover the database-format ID via `session.title`.
     internal func registerOwnedSession(shortHexID: String, select: Bool = true) {
-        // Don't add if already present
-        guard !sessions.contains(where: { $0.id == shortHexID || $0.gatewayID == shortHexID }) else {
-            if select { activeSessionID = shortHexID }
+        // Don't add if already present. If the runtime ID is already mapped to a
+        // stable database ID, keep selection on that stable identity.
+        if let existing = sessions.first(where: { $0.id == shortHexID || $0.gatewayID == shortHexID }) {
+            if select { activeSessionID = existing.id }
             return
         }
         var session = Session(id: shortHexID, messageCount: 0)
