@@ -1054,6 +1054,7 @@ client.eventStream
         modelCatalog = nil
         modelCatalogSessionID = nil
         pendingModelConfirmation = nil
+        clearQuiz()
         streamingSessionIDs = []
         setApprovalQueue(ApprovalQueue())
         pendingClarify = nil
