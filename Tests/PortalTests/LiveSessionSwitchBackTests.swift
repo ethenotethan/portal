@@ -164,6 +164,17 @@ internal struct LiveSessionSwitchBackTests {
     internal func gatewaySwitchDiscardsRetainedText() {
         let vm = ChatViewModel()
         let collidingSessionID = "shared-session-id"
+        let quizJSON = """
+        {"questions":[
+        {"q":"q1","options":["A) a","B) b","C) c","D) d"],"correct":"A","explanation":"e"},
+        {"q":"q2","options":["A) a","B) b","C) c","D) d"],"correct":"B","explanation":"e"},
+        {"q":"q3","options":["A) a","B) b","C) c","D) d"],"correct":"C","explanation":"e"}]}
+        """
+        _ = vm.beginSwitchToSession(key: collidingSessionID)
+        vm.receiveGatewayEventForTesting(.messageStart, sessionID: collidingSessionID)
+        vm.receiveGatewayEventForTesting(complete(quizJSON), sessionID: collidingSessionID)
+        #expect(vm.quizQuestions?.count == 3)
+
         startTurnAndLeave(vm, live: collidingSessionID)
         vm.inputText = "old gateway private draft"
         vm.receiveGatewayEventForTesting(
@@ -176,6 +187,7 @@ internal struct LiveSessionSwitchBackTests {
 
         #expect(vm.retainedBackgroundTextForTesting(sessionID: collidingSessionID) == nil)
         #expect(vm.inputText.isEmpty)
+        #expect(vm.quizQuestions == nil)
     }
 
     /// Retention is per session: two background turns must not pool their text.
