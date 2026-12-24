@@ -1047,6 +1047,7 @@ client.eventStream
         streamingMessageID = nil
         needsGatewayResume = false
         messages = []
+        inputText = ""
         isStreaming = false
         isSessionReady = false
         currentModel = ""

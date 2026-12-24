@@ -160,11 +160,12 @@ internal struct LiveSessionSwitchBackTests {
     /// A gateway switch is a tenant boundary: even when two gateways happen to
     /// use the same session ID, buffered text from the old gateway must not be
     /// spliced into a turn on the new one.
-    @Test("a gateway switch discards retained background text")
+    @Test("a gateway switch discards retained private chat state")
     internal func gatewaySwitchDiscardsRetainedText() {
         let vm = ChatViewModel()
         let collidingSessionID = "shared-session-id"
         startTurnAndLeave(vm, live: collidingSessionID)
+        vm.inputText = "old gateway private draft"
         vm.receiveGatewayEventForTesting(
             .messageDelta(text: "old gateway text", rendered: nil),
             sessionID: collidingSessionID
@@ -174,6 +175,7 @@ internal struct LiveSessionSwitchBackTests {
         vm.resetForGatewaySwitch()
 
         #expect(vm.retainedBackgroundTextForTesting(sessionID: collidingSessionID) == nil)
+        #expect(vm.inputText.isEmpty)
     }
 
     /// Retention is per session: two background turns must not pool their text.
