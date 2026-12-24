@@ -3848,23 +3848,6 @@ client.eventStream
         }
     }
 
-    /// Load messages from local disk for a session (instant, no network).
-    func loadLocalHistory(sessionID: String) {
-        snapshotCurrentSessionState()
-        if restoreSessionState(displayID: sessionID) {
-            return
-        }
-        if let cached = ChatHistoryStore.shared.loadMessages(forSession: sessionID) {
-            self.messages = cached
-            self.sessionID = runtimeSessionID(for: sessionID)
-            self.isSessionReady = true
-            self.isStreaming = false
-            self.streamingMessageID = nil
-            self.activeToolCalls = [:]
-            snapshotCurrentSessionState()
-        }
-    }
-
     /// Delete local history for a session.
     func deleteLocalHistory(sessionID: String) {
         cancelPendingFlush()
