@@ -1529,6 +1529,9 @@ client.eventStream
         reasoningGraph.reset()
         subagentGraph.reset()
         currentTurnCompactions = []
+        // Generated quiz/flashcard sheets belong to the session that produced
+        // them. They are ephemeral presentation, not restorable session state.
+        clearQuiz()
     }
 
     /// Starts a user-visible switch immediately from local cache and returns a
