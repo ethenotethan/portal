@@ -1557,6 +1557,11 @@ client.eventStream
         // instead of the empty shell `message.start` left behind.
         adoptBackgroundTurnBuffer(for: key)
         if restoreSessionState(displayID: key) {
+            // Autocomplete is derived from the visible session's composer. It
+            // is not persisted in SessionRuntimeState, so recompute it after
+            // restoring that session's draft instead of carrying the previous
+            // session's menu and keyboard selection across the switch.
+            updateSlashSuggestions()
             fillModelBadgeIfEmpty()
             return generation
         }
@@ -1583,6 +1588,7 @@ client.eventStream
         self.responseStyle = .storedDefault
         self.activeSkills = []
         self.loadedSkills = []
+        self.updateSlashSuggestions()
         // An uncached session's model is unknown — keeping the previous
         // session's badge would name a model this session isn't on. Clear it
         // and let the model.options fill below say what it actually resolves to.
