@@ -69,13 +69,13 @@ struct ModelPickerMenu: View {
                 chatViewModel.pendingModelConfirmation?.message ?? "",
                 isPresented: Binding(
                     get: { chatViewModel.pendingModelConfirmation != nil },
-                    set: { if !$0 { chatViewModel.pendingModelConfirmation = nil } }
+                    set: { if !$0 { chatViewModel.clearPendingModelConfirmation() } }
                 ),
                 titleVisibility: .visible
             ) {
                 if let confirmation = chatViewModel.pendingModelConfirmation {
                     Button("Switch to \(AgentModel.displayName(for: confirmation.model))") {
-                        chatViewModel.pendingModelConfirmation = nil
+                        chatViewModel.clearPendingModelConfirmation()
                         Task {
                             await chatViewModel.switchModel(
                                 confirmation.model, provider: confirmation.provider, confirmed: true
@@ -83,7 +83,7 @@ struct ModelPickerMenu: View {
                         }
                     }
                     Button("Cancel", role: .cancel) {
-                        chatViewModel.pendingModelConfirmation = nil
+                        chatViewModel.clearPendingModelConfirmation()
                     }
                 }
             }
