@@ -20,6 +20,18 @@ internal struct SessionStableIdentityTests {
         #expect(viewModel.activeSessionID == databaseID)
     }
 
+    @Test("re-registering by stable identity does not create a duplicate")
+    internal func duplicateStableSessionKeepsStableSelection() {
+        let databaseID = "database-\(UUID().uuidString)"
+        let viewModel = SessionListViewModel()
+        viewModel.sessions = [Session(id: databaseID, messageCount: 0)]
+
+        viewModel.registerOwnedSession(shortHexID: databaseID)
+
+        #expect(viewModel.sessions.map(\.id) == [databaseID])
+        #expect(viewModel.activeSessionID == databaseID)
+    }
+
     @Test("background re-registration cannot steal selection among five mapped sessions")
     internal func backgroundDuplicateKeepsFiveSessionSelection() throws {
         let viewModel = SessionListViewModel()
