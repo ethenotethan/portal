@@ -19,4 +19,22 @@ internal struct SessionStableIdentityTests {
         #expect(viewModel.sessions.map(\.id) == [databaseID])
         #expect(viewModel.activeSessionID == databaseID)
     }
+
+    @Test("background re-registration cannot steal selection among five mapped sessions")
+    internal func backgroundDuplicateKeepsFiveSessionSelection() throws {
+        let viewModel = SessionListViewModel()
+        let sessions = (1...5).map { index in
+            var session = Session(id: "database-\(index)-\(UUID().uuidString)", messageCount: index)
+            session.gatewayID = "runtime-\(index)-\(UUID().uuidString)"
+            return session
+        }
+        viewModel.sessions = sessions
+        viewModel.activeSessionID = sessions[4].id
+        let backgroundGatewayID = try #require(sessions[1].gatewayID)
+
+        viewModel.registerOwnedSession(shortHexID: backgroundGatewayID, select: false)
+
+        #expect(viewModel.sessions.map(\.id) == sessions.map(\.id))
+        #expect(viewModel.activeSessionID == sessions[4].id)
+    }
 }
