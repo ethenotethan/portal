@@ -260,7 +260,7 @@ internal struct PrivateChatThreadView: View {
                     }
                 }
                 .accessibilityIdentifier("portalThreadActivityScroll")
-                .frame(maxHeight: activity.graph.turns.isEmpty ? 225 : 345)
+                .frame(minHeight: 0, maxHeight: activity.graph.turns.isEmpty ? 225 : 345)
             } else {
                 activityGraph(activity)
             }
@@ -407,6 +407,7 @@ internal struct PrivateChatThreadView: View {
             .privateChatReadingGrid()
             .padding(.vertical, 16)
         }
+        .frame(minHeight: 0, maxHeight: .infinity)
         .accessibilityIdentifier("portalThreadTranscript")
     }
 
