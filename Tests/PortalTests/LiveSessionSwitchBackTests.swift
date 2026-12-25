@@ -492,6 +492,9 @@ internal final class LiveSwitchBackendSpy: AgentBackend {
     /// carried no verdict; `false` is the explicit "nothing in flight" the
     /// reconnect reconcile is allowed to settle a wedged turn on.
     internal var runningBySession: [String: Bool] = [:]
+    internal var modelSwitchOutcome = ModelSwitchOutcome(
+        value: "", warning: "", confirmRequired: false, confirmMessage: ""
+    )
     /// Awaited inside `resumeSessionDetailed` before the reply is produced, so
     /// a test can hold a resume in flight while live events keep landing.
     internal var onResume: ((String) async -> Void)?
@@ -536,6 +539,14 @@ internal final class LiveSwitchBackendSpy: AgentBackend {
     internal func respondApproval(sessionID: String, choice: String, all: Bool) async throws {}
     internal func respondClarify(requestID: String, answer: String) async throws {}
     internal func setConfig(key: String, value: String, sessionID: String?) async throws {}
+    internal func switchModel(
+        _ model: String,
+        provider: String?,
+        sessionID: String,
+        confirm: Bool
+    ) async throws -> ModelSwitchOutcome {
+        modelSwitchOutcome
+    }
     internal func setEphemeralPrompt(sessionID: String, prompt: String) async throws {
         await onSetEphemeralPrompt?(sessionID)
     }

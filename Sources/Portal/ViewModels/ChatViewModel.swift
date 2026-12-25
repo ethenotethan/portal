@@ -566,6 +566,9 @@ final class ChatViewModel: ObservableObject {
         /// Model this session reported via session.info (or the user picked).
         /// Per-session so switching sessions shows each one's actual model.
         var currentModel: String = ""
+        /// Expensive-model confirmation belongs to the session whose switch was
+        /// vetoed. It must not be actionable from another visible conversation.
+        var pendingModelConfirmation: ModelSwitchConfirmation?
         /// Skills the user attached to this session. Per-session because
         /// attachment is a property of the conversation: without this, switching
         /// away and back silently dropped every attached skill, so the next turn
@@ -1291,6 +1294,7 @@ client.eventStream
             isRemoteTurn: isRemoteTurn,
             responseStyle: responseStyle,
             currentModel: currentModel,
+            pendingModelConfirmation: pendingModelConfirmation,
             activeSkills: activeSkills,
             pendingLoadedSkills: loadedSkills
         )
@@ -1372,6 +1376,7 @@ client.eventStream
         isRemoteTurn = state.isRemoteTurn
         responseStyle = state.responseStyle
         currentModel = state.currentModel
+        pendingModelConfirmation = state.pendingModelConfirmation
         activeSkills = state.activeSkills
         loadedSkills = state.pendingLoadedSkills
         if state.messages.isEmpty && !state.isStreaming,
@@ -1484,6 +1489,7 @@ client.eventStream
             self.activeToolCalls = [:]
             self.setApprovalQueue(ApprovalQueue())
             self.pendingClarify = nil
+            self.pendingModelConfirmation = nil
             self.streamingMessageID = nil
             self.isStreaming = false
             self.avatarState = .idle
@@ -1582,6 +1588,7 @@ client.eventStream
         self.activeToolCalls = [:]
         self.setApprovalQueue(ApprovalQueue())
         self.pendingClarify = nil
+        self.pendingModelConfirmation = nil
         self.avatarState = .idle
         self.error = nil
         self.isRemoteTurn = false
@@ -3763,6 +3770,7 @@ client.eventStream
                         : outcome.confirmMessage,
                     provider: provider
                 )
+                snapshotCurrentSessionState()
             } else if !outcome.warning.isEmpty {
                 self.error = outcome.warning
             }
@@ -3771,6 +3779,13 @@ client.eventStream
             snapshotCurrentSessionState()
             self.error = "Model switch failed: \(error.localizedDescription)"
         }
+    }
+
+    /// Dismiss the visible session's expensive-model gate and persist that
+    /// decision so switching away and back cannot resurrect the dialog.
+    internal func clearPendingModelConfirmation() {
+        pendingModelConfirmation = nil
+        snapshotCurrentSessionState()
     }
 
     /// Fetch the live model inventory for the picker. Errors degrade to the
