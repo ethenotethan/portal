@@ -263,6 +263,34 @@ internal struct CanvasRelayoutGuardTests {
         )
     }
 
+    @Test("The private thread transcript answers an ideal-height query with zero")
+    internal func privateThreadTranscriptDoesNotReportIdealHeight() throws {
+        // The same loop, in the one transcript that never got the cut. Sampled
+        // live three times (session.resume / prompt.submit → 100% CPU, log
+        // silent): GraphHost.flushTransactions alternating a root layout pass
+        // that reaches ScrollViewLayoutComputer.sizeThatFits →
+        // LazyStack.measureEstimates with LazyLayoutViewCache.updateItemPhases,
+        // enumerating PrivateChatThreadView.TranscriptRow. The call site read
+        // `.frame(minHeight: showsActivity ? 60 : nil)`, so with the activity
+        // pane closed the scroll view stated no minimum at all.
+        let source = try Self.sourceWithoutComments("Views/PrivateChatThreadView.swift")
+        #expect(
+            source.contains(".frame(minHeight: showsActivity ? 60 : 0, maxHeight: .infinity)"),
+            """
+            PrivateChatThreadView's transcript ScrollView needs a stated \
+            minHeight (0 with the activity pane closed) alongside \
+            maxHeight: .infinity. With `nil` the enclosing VStack's sizing \
+            query is answered with the full content height, and computing \
+            that enumerates every row of the LazyVStack and re-arms the \
+            relayout loop.
+            """
+        )
+        #expect(
+            !source.contains("minHeight: showsActivity ? 60 : nil"),
+            "The nil minimum is the regression: it leaves the transcript unguarded whenever the activity pane is closed."
+        )
+    }
+
     // MARK: - The transcript is eager
 
     @Test("the canvas transcript is eager, not lazy")
