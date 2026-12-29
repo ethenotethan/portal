@@ -90,7 +90,7 @@ internal struct PrivateChatThreadView: View {
             Divider()
             linkedCommitments
             transcript
-                .frame(minHeight: showsActivity ? 60 : nil)
+                .frame(minHeight: showsActivity ? 60 : 0, maxHeight: .infinity)
             if showsActivity, ready, let key = root.sessionKey,
                let activity = chat.privateThreadActivity(expectedKey: key) {
                 Divider()
