@@ -1067,9 +1067,31 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
     /// reconnect + one retry so the user's action still lands.
     internal static let hotPathTimeout: Double = 12
 
-    /// Issue an RPC with a bounded timeout; on timeout — the signature of a
-    /// half-open socket after wake-from-idle — force a fresh transport and
-    /// retry exactly once. Any non-timeout error propagates immediately.
+    /// Timeout for `session.resume`. Loading a long thread is the slowest
+    /// user-facing RPC; on a busy gateway it routinely outlasts
+    /// `hotPathTimeout`, and timing it out early only makes the thread fail to
+    /// open. A dead socket is still caught sooner by the 15s ping timer.
+    internal static let sessionResumeTimeout: Double = 30
+
+    /// What to do after a hot-path RPC times out.
+    internal enum TimeoutRecovery: Equatable {
+        /// The socket did not answer a ping (or there is none): replace it and retry.
+        case reconnectAndRetry
+        /// The socket answered a ping, so the gateway is slow, not gone.
+        /// Replacing the transport would fail every other in-flight request and
+        /// re-send them all to a server that is already behind.
+        case surfaceTimeout
+    }
+
+    nonisolated internal static func timeoutRecovery(socketAnsweredPing: Bool?) -> TimeoutRecovery {
+        socketAnsweredPing == true ? .surfaceTimeout : .reconnectAndRetry
+    }
+
+    /// Issue an RPC with a bounded timeout. On timeout, ping the socket: a
+    /// half-open socket (wake-from-idle) does not answer, so force a fresh
+    /// transport and retry exactly once. A socket that does answer means the
+    /// gateway is merely slow; the timeout propagates and the connection is
+    /// left alone. Any non-timeout error propagates immediately.
     /// Use this for every user-initiated call (send, resume, create) so the UI
     /// can't hang on a dead connection.
     internal func callWithRetry(
@@ -1079,7 +1101,14 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
     ) async throws -> JSONRPCResponse {
         do {
             return try await call(method, params: params, timeout: timeout)
-        } catch GatewayError.timedOut(_, _) {
+        } catch let error as GatewayError {
+            guard case .timedOut = error else { throw error }
+            let answered = await probeLiveness()
+            guard Self.timeoutRecovery(socketAnsweredPing: answered) == .reconnectAndRetry else {
+                onLog?("✗ \(method) timed out on a live socket — gateway is slow; not reconnecting", true)
+                recordDebugEvent(.state, name: "retry", detail: "\(method): timeout on live socket; no reconnect")
+                throw error
+            }
             onLog?("⟳ \(method) timed out — reconnecting and retrying once", true)
             recordDebugEvent(.state, name: "retry", detail: "\(method): reconnect after timeout")
             await forceReconnectAndWait(timeout: timeout)
@@ -1122,8 +1151,19 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
     /// if no pong arrives in time, force a fresh transport BEFORE the user's
     /// next action rather than letting that action beachball.
     internal func verifyLivenessOrReconnect(timeout: Double = 4) async {
-        guard case .connected = connectionState, let task = webSocketTask else { return }
-        let alive = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+        guard let alive = await probeLiveness(timeout: timeout) else { return }
+        if !alive {
+            onLog?("⚠ wake liveness ping failed — reconnecting", true)
+            recordDebugEvent(.state, name: "liveness", detail: "stale socket on wake; reconnecting")
+            await forceReconnectAndWait(timeout: GatewayClient.hotPathTimeout)
+        }
+    }
+
+    /// Ping the current socket and report whether a pong came back within
+    /// `timeout` seconds. Returns nil when there is no connected socket to probe.
+    internal func probeLiveness(timeout: Double = 4) async -> Bool? {
+        guard case .connected = connectionState, let task = webSocketTask else { return nil }
+        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             let completion = LivenessProbeCompletion(cont)
             task.sendPing { error in completion.resume(returning: error == nil) }
             // Guard against sendPing's completion never firing on a half-open
@@ -1132,17 +1172,13 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
                 do {
                     try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
                 } catch {
-                    // Cancelled before the deadline — treat as inconclusive and
-                    // don't force a reconnect off a cancelled probe.
+                    // Cancelled before the deadline — report alive so a
+                    // cancelled probe never forces a reconnect.
+                    completion.resume(returning: true)
                     return
                 }
                 completion.resume(returning: false)
             }
-        }
-        if !alive {
-            onLog?("⚠ wake liveness ping failed — reconnecting", true)
-            recordDebugEvent(.state, name: "liveness", detail: "stale socket on wake; reconnecting")
-            await forceReconnectAndWait(timeout: GatewayClient.hotPathTimeout)
         }
     }
 
@@ -1967,7 +2003,7 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
     func resumeSession(key: String) async throws -> (sessionID: String, messages: [[String: AnyCodable]]) {
         let response = try await callWithRetry("session.resume", params: [
             "session_id": AnyCodable(key),
-        ])
+        ], timeout: GatewayClient.sessionResumeTimeout)
         if let error = response.error {
             throw GatewayError.rpcError(JSONRPCError(code: error.code, message: error.message))
         }
@@ -1995,7 +2031,7 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
     internal func resumeSessionDetailed(key: String) async throws -> ResumedSession {
         let response = try await callWithRetry("session.resume", params: [
             "session_id": AnyCodable(key),
-        ])
+        ], timeout: GatewayClient.sessionResumeTimeout)
         let resumed = try Self.parseResumeResponse(response)
         activeSessionID = resumed.sessionID
         refreshDebugSnapshot()
