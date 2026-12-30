@@ -331,6 +331,30 @@ internal struct GatewayHotPathRetryTests {
         client.disconnect()
     }
 
+    @Test("a timeout on a socket that answers a ping does not replace the transport")
+    internal func liveSocketTimeoutSurfaces() {
+        #expect(GatewayClient.timeoutRecovery(after: .answered) == .surfaceTimeout)
+    }
+
+    @Test("a timeout on a silent or missing socket reconnects and retries")
+    internal func deadSocketTimeoutReconnects() {
+        #expect(GatewayClient.timeoutRecovery(after: .silent) == .reconnectAndRetry)
+        #expect(GatewayClient.timeoutRecovery(after: .noSocket) == .reconnectAndRetry)
+    }
+
+    @Test("liveness probe reports nothing to probe when not connected")
+    internal func probeNilWhenDisconnected() async {
+        let client = GatewayClient(gatewayURL: URL(string: "ws://127.0.0.1:9/v1/ws")!, apiKey: "")
+        #expect(await client.probeLiveness(timeout: 1) == .noSocket)
+        client.disconnect()
+    }
+
+    @Test("session.resume waits longer than the hot-path timeout")
+    internal func resumeTimeoutIsLonger() {
+        #expect(GatewayClient.sessionResumeTimeout > GatewayClient.hotPathTimeout)
+        #expect(GatewayClient.sessionResumeTimeout <= 60)
+    }
+
     @Test("hot-path timeout is bounded and well under the 15s ping interval")
     internal func hotPathTimeoutIsBounded() {
         // Must trip before the ping timer's ~15s so a wedged send doesn't wait
