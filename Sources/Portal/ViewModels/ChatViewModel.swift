@@ -1546,6 +1546,14 @@ client.eventStream
     func beginSwitchToSession(key: String) -> Int {
         flushPendingVisibleEventDeltas()
         snapshotCurrentSessionState()
+        if sessionID.map({ displaySessionID(for: $0) }) != key {
+            // A progress line describes only the session that emitted it. It is
+            // intentionally ephemeral rather than part of SessionRuntimeState,
+            // so clear it instead of carrying it into the next selected chat.
+            transientStatusClearTask?.cancel()
+            transientStatusClearTask = nil
+            transientStatus = nil
+        }
         // Keep private transcripts searchable while warm; the normal cache cap still applies.
         if let oldDisplayID = sessionID.map({ displaySessionID(for: $0) }),
            oldDisplayID != key,
