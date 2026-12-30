@@ -1083,8 +1083,16 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
         case surfaceTimeout
     }
 
-    nonisolated internal static func timeoutRecovery(socketAnsweredPing: Bool?) -> TimeoutRecovery {
-        socketAnsweredPing == true ? .surfaceTimeout : .reconnectAndRetry
+    /// Result of pinging the current socket.
+    internal enum SocketLiveness: Equatable {
+        case answered
+        case silent
+        /// No connected socket to probe.
+        case noSocket
+    }
+
+    nonisolated internal static func timeoutRecovery(after liveness: SocketLiveness) -> TimeoutRecovery {
+        liveness == .answered ? .surfaceTimeout : .reconnectAndRetry
     }
 
     /// Issue an RPC with a bounded timeout. On timeout, ping the socket: a
@@ -1103,8 +1111,8 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
             return try await call(method, params: params, timeout: timeout)
         } catch let error as GatewayError {
             guard case .timedOut = error else { throw error }
-            let answered = await probeLiveness()
-            guard Self.timeoutRecovery(socketAnsweredPing: answered) == .reconnectAndRetry else {
+            let liveness = await probeLiveness()
+            guard Self.timeoutRecovery(after: liveness) == .reconnectAndRetry else {
                 onLog?("✗ \(method) timed out on a live socket — gateway is slow; not reconnecting", true)
                 recordDebugEvent(.state, name: "retry", detail: "\(method): timeout on live socket; no reconnect")
                 throw error
@@ -1151,8 +1159,7 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
     /// if no pong arrives in time, force a fresh transport BEFORE the user's
     /// next action rather than letting that action beachball.
     internal func verifyLivenessOrReconnect(timeout: Double = 4) async {
-        guard let alive = await probeLiveness(timeout: timeout) else { return }
-        if !alive {
+        if await probeLiveness(timeout: timeout) == .silent {
             onLog?("⚠ wake liveness ping failed — reconnecting", true)
             recordDebugEvent(.state, name: "liveness", detail: "stale socket on wake; reconnecting")
             await forceReconnectAndWait(timeout: GatewayClient.hotPathTimeout)
@@ -1160,10 +1167,10 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
     }
 
     /// Ping the current socket and report whether a pong came back within
-    /// `timeout` seconds. Returns nil when there is no connected socket to probe.
-    internal func probeLiveness(timeout: Double = 4) async -> Bool? {
-        guard case .connected = connectionState, let task = webSocketTask else { return nil }
-        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+    /// `timeout` seconds.
+    internal func probeLiveness(timeout: Double = 4) async -> SocketLiveness {
+        guard case .connected = connectionState, let task = webSocketTask else { return .noSocket }
+        let alive = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             let completion = LivenessProbeCompletion(cont)
             task.sendPing { error in completion.resume(returning: error == nil) }
             // Guard against sendPing's completion never firing on a half-open
@@ -1180,6 +1187,7 @@ final class GatewayClient: NSObject, ObservableObject, URLSessionWebSocketDelega
                 completion.resume(returning: false)
             }
         }
+        return alive ? .answered : .silent
     }
 
     // MARK: - Convenience Methods

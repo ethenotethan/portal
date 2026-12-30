@@ -333,19 +333,19 @@ internal struct GatewayHotPathRetryTests {
 
     @Test("a timeout on a socket that answers a ping does not replace the transport")
     internal func liveSocketTimeoutSurfaces() {
-        #expect(GatewayClient.timeoutRecovery(socketAnsweredPing: true) == .surfaceTimeout)
+        #expect(GatewayClient.timeoutRecovery(after: .answered) == .surfaceTimeout)
     }
 
     @Test("a timeout on a silent or missing socket reconnects and retries")
     internal func deadSocketTimeoutReconnects() {
-        #expect(GatewayClient.timeoutRecovery(socketAnsweredPing: false) == .reconnectAndRetry)
-        #expect(GatewayClient.timeoutRecovery(socketAnsweredPing: nil) == .reconnectAndRetry)
+        #expect(GatewayClient.timeoutRecovery(after: .silent) == .reconnectAndRetry)
+        #expect(GatewayClient.timeoutRecovery(after: .noSocket) == .reconnectAndRetry)
     }
 
     @Test("liveness probe reports nothing to probe when not connected")
     internal func probeNilWhenDisconnected() async {
         let client = GatewayClient(gatewayURL: URL(string: "ws://127.0.0.1:9/v1/ws")!, apiKey: "")
-        #expect(await client.probeLiveness(timeout: 1) == nil)
+        #expect(await client.probeLiveness(timeout: 1) == .noSocket)
         client.disconnect()
     }
 
